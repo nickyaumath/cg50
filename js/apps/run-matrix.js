@@ -43,7 +43,7 @@
     DELETE: ['DEL-L', 'DEL-A', null, null, null, null],
     MATH_1: [{ label: 'MAT/VCT', submenu: true }, 'logab', 'Abs', 'd/dx', 'd²/dx²', { label: '▶', next: true }],
     MATH_2: ['∫dx', 'Σ(', 'SolveN', 'Solve', null, { label: '▶', next: true }],
-    MATH_MAT: ['2×2', '3×3', 'm×n', null, null, null],
+    MATH_MAT: ['2×2', '3×3', '2×1', '3×1', 'm×n', null],
 
     OPTN_1: [
       { label: 'LIST', submenu: true },
@@ -419,9 +419,12 @@
       if (fk === 'F6') { menuPath = 'MATH_1'; render(); return true; }
     }
     if (cur === 'MATH_MAT') {
-      if (fk === 'F1') { insertText('[[,][,]]', 6); return true; }
-      if (fk === 'F2') { insertText('[[,,][,,][,,]]', 12); return true; }
-      if (fk === 'F3') { view = 'MAT_LIST'; render(); return true; }
+      if (fk === 'F1') { editor.insertMatrix(2, 2); menuPath = null; render(); return true; }
+      if (fk === 'F2') { editor.insertMatrix(3, 3); menuPath = null; render(); return true; }
+      if (fk === 'F3') { editor.insertMatrix(2, 1); menuPath = null; render(); return true; }
+      if (fk === 'F4') { editor.insertMatrix(3, 1); menuPath = null; render(); return true; }
+      if (fk === 'F5') { view = 'MAT_LIST'; menuPath = null; render(); return true; }
+      return true;
     }
     if (cur === 'OPTN_1') {
       const map = ['OPTN_LIST_1', 'OPTN_MAT_1', 'OPTN_CPLX_1', 'OPTN_CALC_1', 'OPTN_STAT', 'OPTN_2'];
