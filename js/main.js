@@ -249,7 +249,6 @@
       if (k === '*') { e.preventDefault(); pressPhysicalKey('MUL'); return; }
       if (k === '/') { e.preventDefault(); pressPhysicalKey('FRAC'); return; }
       if (k === '^') { e.preventDefault(); pressPhysicalKey('POW'); return; }
-      if (k === '[') { e.preventDefault(); pressPhysicalKey('S_D'); return; }
       if (k === '(') { e.preventDefault(); pressPhysicalKey('LPAREN'); return; }
       if (k === ')') { e.preventDefault(); pressPhysicalKey('RPAREN'); return; }
       if (k === ',') { e.preventDefault(); pressPhysicalKey('COMMA'); return; }
