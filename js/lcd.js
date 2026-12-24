@@ -213,10 +213,10 @@
       return `<span class="m-brace">{</span>${inner}<span class="m-brace">}</span>`;
     }
     if (M.isMatrix(val)) {
-      const rowsHTML = val.data.map(row =>
-        `<div class="m-mat-row">${row.map(c => `<span class="m-mat-cell">${renderValueHTML(c, setup, preferExact)}</span>`).join('')}</div>`
+      const cellsHTML = val.data.flat().map(c =>
+        `<span class="m-mat-cell">${renderValueHTML(c, setup, preferExact)}</span>`
       ).join('');
-      return `<span class="m-mat"><span class="m-mat-l"></span><span class="m-mat-grid">${rowsHTML}</span><span class="m-mat-r"></span></span>`;
+      return `<span class="m-mat"><span class="m-mat-l"></span><span class="m-mat-grid" style="grid-template-columns:repeat(${val.cols}, auto)">${cellsHTML}</span><span class="m-mat-r"></span></span>`;
     }
     return escapeHTML(String(val));
   }
@@ -232,12 +232,9 @@
   // Pretty-print a linear input string into Casio Math I/O HTML (for history & display)
   function renderExprMathHTML(expr, isMathMode = true) {
     if (!isMathMode) return `<span class="m-line">${escapeHTML(expr)}</span>`;
-    if (CG50.MathEditorUtils && (/\(\([^)]*\)\/\([^)]*\)\)/.test(expr) || (expr.includes('(') && expr.includes(')')))) {
-      // Only use MathEditorUtils when serialized fractions exist (keep SolveN/d/dx/∫dx/Σ formatting via formatPrettyExpr)
-      if (/\(\([^)]*\)\/\([^)]*\)\)/.test(expr)) {
-        const seq = CG50.MathEditorUtils.exprToSeq(expr);
-        return `<span class="me-root">${CG50.MathEditorUtils.renderSeqHTML(seq, null, -1, true)}</span>`;
-      }
+    if (CG50.MathEditorUtils && (/\(\([^)]*\)\/\([^)]*\)\)/.test(expr) || expr.includes('[['))) {
+      const seq = CG50.MathEditorUtils.exprToSeq(expr);
+      return `<span class="me-root">${CG50.MathEditorUtils.renderSeqHTML(seq, null, -1, true)}</span>`;
     }
     const s = formatPrettyExpr(expr);
     return `<span class="m-expr">${s}</span>`;
