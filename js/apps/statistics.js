@@ -12,7 +12,7 @@
 
   // Views: 'LIST' | 'CALC_SET' | 'GRAPH_SET' | 'RESULT' | 'STAT_PLOT' | 'FORM'
   let view = 'LIST';
-  let row = 0, col = 0, rowScroll = 0, colScroll = 0;
+  let row = 0, col = 0, rowScroll = 0, colScroll = 0; // row === -1 highlights the List N header for List Formulas!
   let cellEditing = false, cellBuf = '';
 
   // LIST softkey menu
@@ -41,7 +41,8 @@
   function insertText(txt) {
     if (view === 'LIST') { cellEditing = true; cellBuf += txt; render(); return; }
     if (view === 'FORM' && formState) {
-      const f = formState.fields[formState.cursor];
+      const vis = getVisibleFormFields(formState);
+      const f = vis[formState.cursor];
       if (f && f.type === 'num') { formState.editing = true; formState.buf += txt; render(); }
     }
   }
@@ -49,6 +50,28 @@
   function commitListCell() {
     if (!cellEditing) return;
     const lists = CG50.State.get().lists;
+    if (row === -1) {
+      // Evaluating a List Header Formula (e.g. List 1 * 2, ln(List 1), List 1 - List 2, Seq(x^2,x,1,5,1))
+      const expr = cellBuf.trim();
+      cellEditing = false;
+      cellBuf = '';
+      if (!expr) return;
+      try {
+        const res = CG50.MathCore.evaluate(expr, CG50.State.getEvalEnv());
+        if (CG50.MathCore.isList(res)) {
+          lists[col] = res.items.map(v => CG50.MathCore.cleanZero(CG50.MathCore.toReal(v)));
+          CG50.State.save();
+        } else {
+          const val = CG50.MathCore.toReal(res);
+          const len = Math.max(1, lists[col].length);
+          lists[col] = new Array(len).fill(val);
+          CG50.State.save();
+        }
+      } catch (err) {
+        showErr(err && err.calcMessage ? err.calcMessage : 'Syntax ERROR');
+      }
+      return;
+    }
     const L = lists[col];
     if (cellBuf.trim() !== '') {
       try {
@@ -85,11 +108,18 @@
     const visCols = 4, visRows = 5;
     if (col < colScroll) colScroll = col;
     if (col >= colScroll + visCols) colScroll = col - visCols + 1;
-    if (row < rowScroll) rowScroll = row;
-    if (row >= rowScroll + visRows) rowScroll = row - visRows + 1;
+    if (row >= 0) {
+      if (row < rowScroll) rowScroll = row;
+      if (row >= rowScroll + visRows) rowScroll = row - visRows + 1;
+    } else {
+      rowScroll = 0;
+    }
 
     let hdr = '<th class="cg-th-idx"></th>';
-    for (let c = colScroll; c < colScroll + visCols; c++) hdr += `<th>List ${c + 1}</th>`;
+    for (let c = colScroll; c < colScroll + visCols; c++) {
+      const hSel = (row === -1 && c === col) ? ' cg-th-sel' : '';
+      hdr += `<th class="cg-th-list${hSel}" data-hc="${c}">List ${c + 1}</th>`;
+    }
 
     let trs = '';
     for (let r = rowScroll; r < rowScroll + visRows; r++) {
@@ -106,14 +136,29 @@
       trs += '</tr>';
     }
 
-    const curVal = st.lists[col][row];
-    const bar = `List ${col + 1}[${row + 1}] = ${cellEditing ? cellBuf : (curVal !== undefined ? curVal : '')}`;
+    let bar;
+    if (row === -1) {
+      bar = cellEditing
+        ? `List ${col + 1} = ${cellBuf}▏`
+        : `List ${col + 1} (Formula: type e.g. List 1×2, ln(List 1))`;
+    } else {
+      const curVal = st.lists[col][row];
+      bar = `List ${col + 1}[${row + 1}] = ${cellEditing ? cellBuf : (curVal !== undefined ? curVal : '')}`;
+    }
     const body = LCD.setBody(`
       <div class="cg-sheet-wrap">
         <table class="cg-sheet"><thead><tr>${hdr}</tr></thead><tbody>${trs}</tbody></table>
         <div class="cg-cell-bar">${LCD.escapeHTML(bar)}</div>
       </div>
     `);
+    body.querySelectorAll('th.cg-th-list').forEach(th => {
+      th.addEventListener('click', () => {
+        commitListCell();
+        row = -1;
+        col = parseInt(th.dataset.hc, 10);
+        renderList();
+      });
+    });
     body.querySelectorAll('td.cg-cell').forEach(td => {
       td.addEventListener('click', () => {
         commitListCell();
@@ -122,6 +167,11 @@
         renderList();
       });
     });
+
+    if (row === -1 && cellEditing) {
+      LCD.renderSoftkeys(['List', 'ln(', 'log(', '√(', 'Seq(', 'CLR']);
+      return;
+    }
 
     const fkeyMap = {
       MAIN_1: [{ label: 'GRPH', submenu: true }, { label: 'CALC', submenu: true }, { label: 'TEST', submenu: true }, { label: 'INTR', submenu: true }, { label: 'DIST', submenu: true }, { label: '▶', next: true }],
@@ -134,7 +184,7 @@
       REG_EXP: ['ae^bx', 'ab^x', null, null, null, null],
       TEST: [{ label: 'Z', submenu: true }, { label: 't', submenu: true }, { label: 'CHI', submenu: true }, 'F', 'ANOV', null],
       TEST_Z: ['1-S', '2-S', '1-P', '2-P', null, null],
-      TEST_T: ['1-S', '2-S', null, null, null, null],
+      TEST_T: ['1-S', '2-S', 'REG', null, null, null],
       TEST_CHI: ['GOF', '2WAY', null, null, null, null],
       INTR: [{ label: 'Z', submenu: true }, { label: 't', submenu: true }, null, null, null, null],
       INTR_Z: ['1-S', '2-S', '1-P', '2-P', null, null],
@@ -421,7 +471,7 @@
     ctx.stroke();
   }
 
-  // ---------- FORM View (TEST / INTR / DIST) ----------
+  // ---------- FORM View (TEST / INTR / DIST, with dynamic Data: List vs Variable!) ----------
   function openForm(cfg) {
     formState = {
       title: cfg.title,
@@ -437,9 +487,16 @@
     renderForm();
   }
 
+  function getVisibleFormFields(fs) {
+    const dataField = fs.fields.find(f => f.key === 'dataMode');
+    const mode = dataField ? dataField.val : null;
+    return fs.fields.filter(f => !f.onlyMode || f.onlyMode === mode);
+  }
+
   function commitFormField() {
     if (!formState || !formState.editing) return;
-    const f = formState.fields[formState.cursor];
+    const vis = getVisibleFormFields(formState);
+    const f = vis[formState.cursor];
     if (f && f.type === 'num' && formState.buf.trim() !== '') {
       try { f.val = CG50.MathCore.toReal(CG50.MathCore.evaluate(formState.buf, CG50.State.getEvalEnv())); } catch {}
     }
@@ -452,18 +509,21 @@
     const st = CG50.State.get();
     const M = CG50.MathCore;
     const fs = formState;
+    const visFields = getVisibleFormFields(fs);
+    if (fs.cursor >= visFields.length) fs.cursor = visFields.length - 1;
     LCD.renderStatusBar({ centerTitle: fs.title });
 
     const vis = 6;
     if (fs.cursor < fs.scroll) fs.scroll = fs.cursor;
     if (fs.cursor >= fs.scroll + vis) fs.scroll = fs.cursor - vis + 1;
 
-    const rows = fs.fields.slice(fs.scroll, fs.scroll + vis).map((f, i) => {
+    const rows = visFields.slice(fs.scroll, fs.scroll + vis).map((f, i) => {
       const idx = fs.scroll + i;
       const sel = idx === fs.cursor ? ' is-selected' : '';
       let disp;
       if (idx === fs.cursor && fs.editing) disp = fs.buf + '▏';
       else if (f.type === 'list') disp = `List ${f.val + 1}`;
+      else if (f.type === 'freq') disp = f.val < 0 ? '1' : `List ${f.val + 1}`;
       else if (f.type === 'mat') disp = `Mat ${f.val}`;
       else if (f.type === 'num') disp = M.formatReal(f.val, st.setup);
       else disp = String(f.val);
@@ -475,7 +535,7 @@
       el.addEventListener('click', () => { commitFormField(); fs.cursor = parseInt(el.dataset.fi, 10); renderForm(); });
     });
 
-    const curF = fs.fields[fs.cursor];
+    const curF = visFields[fs.cursor];
     const fkeys = ['CALC', fs.onDraw ? 'DRAW' : null, null, null, null, 'EXIT'];
     if (curF && curF.type === 'choice') {
       curF.choices.forEach((ch, idx) => { if (idx < 4) fkeys[idx] = ch; });
@@ -483,6 +543,8 @@
       fkeys[5] = fs.onDraw ? 'DRAW' : 'EXIT';
     } else if (curF && (curF.type === 'list' || curF.type === 'mat')) {
       fkeys[2] = 'PREV'; fkeys[3] = 'NEXT';
+    } else if (curF && curF.type === 'freq') {
+      fkeys[2] = 'FREQ=1'; fkeys[3] = 'LIST-'; fkeys[4] = 'LIST+';
     }
     LCD.renderSoftkeys(fkeys);
   }
@@ -542,7 +604,13 @@
   function openTestForm(kind) {
     const S = CG50.StatsCore;
     const getMap = (fields) => Object.fromEntries(fields.map(f => [f.key, f.val]));
+    const statsFromList = (listIdx, freqIdx) => {
+      const xs = getListData(listIdx);
+      const fr = freqIdx < 0 ? null : getListData(freqIdx);
+      return S.calc1Var(xs, fr);
+    };
     const finish = (res, draw = false) => {
+      if (!res) { showErr('Insufficient Data'); return; }
       const drawSpec = res.dist ? {
         title: res.title, dist: res.dist, df: res.df, d1: res.d1, d2: res.d2, stat: res.stat, tail: res.tail,
         hud: `${res.rows[1][0]}=${CG50.MathCore.formatReal(res.stat, CG50.State.get().setup)}  p=${CG50.MathCore.formatReal(res.rows[2][1], CG50.State.get().setup)}`
@@ -553,32 +621,58 @@
     };
 
     if (kind === 'Z1S') {
+      const run = (f, draw) => {
+        const m = getMap(f);
+        if (m.dataMode === 'List') {
+          const st1 = statsFromList(m.list, m.freq);
+          if (!st1) { showErr('List ' + (m.list + 1) + ' is empty'); return; }
+          m.xbar = st1.mean; m.n = st1.n;
+        }
+        finish(S.zTest1Sample(m), draw);
+      };
       openForm({
         title: '1-Sample ZTest',
         fields: [
+          { key: 'dataMode', label: 'Data', type: 'choice', val: 'List', choices: ['List', 'Variable'] },
           { key: 'tail', label: 'μ', type: 'choice', val: '≠', choices: ['≠', '<', '>'] },
           { key: 'mu0', label: 'μ0', type: 'num', val: 0 },
           { key: 'sigma', label: 'σ', type: 'num', val: 1 },
-          { key: 'xbar', label: 'x̄', type: 'num', val: 0.5 },
-          { key: 'n', label: 'n', type: 'num', val: 30 }
+          { key: 'list', label: 'List', type: 'list', val: 0, onlyMode: 'List' },
+          { key: 'freq', label: 'Freq', type: 'freq', val: -1, onlyMode: 'List' },
+          { key: 'xbar', label: 'x̄', type: 'num', val: 0.5, onlyMode: 'Variable' },
+          { key: 'n', label: 'n', type: 'num', val: 30, onlyMode: 'Variable' }
         ],
-        onCalc: f => finish(S.zTest1Sample(getMap(f)), false),
-        onDraw: f => finish(S.zTest1Sample(getMap(f)), true)
+        onCalc: f => run(f, false),
+        onDraw: f => run(f, true)
       });
     } else if (kind === 'Z2S') {
+      const run = (f, draw) => {
+        const m = getMap(f);
+        if (m.dataMode === 'List') {
+          const s1 = statsFromList(m.list1, m.freq1), s2 = statsFromList(m.list2, m.freq2);
+          if (!s1 || !s2) { showErr('Fill List ' + (m.list1 + 1) + ' & List ' + (m.list2 + 1)); return; }
+          m.x1 = s1.mean; m.n1 = s1.n; m.x2 = s2.mean; m.n2 = s2.n;
+        }
+        finish(S.zTest2Sample(m), draw);
+      };
       openForm({
         title: '2-Sample ZTest',
         fields: [
+          { key: 'dataMode', label: 'Data', type: 'choice', val: 'List', choices: ['List', 'Variable'] },
           { key: 'tail', label: 'μ1', type: 'choice', val: '≠', choices: ['≠', '<', '>'] },
           { key: 'sigma1', label: 'σ1', type: 'num', val: 1 },
           { key: 'sigma2', label: 'σ2', type: 'num', val: 1 },
-          { key: 'x1', label: 'x̄1', type: 'num', val: 10 },
-          { key: 'n1', label: 'n1', type: 'num', val: 30 },
-          { key: 'x2', label: 'x̄2', type: 'num', val: 9.5 },
-          { key: 'n2', label: 'n2', type: 'num', val: 30 }
+          { key: 'list1', label: 'List1', type: 'list', val: 0, onlyMode: 'List' },
+          { key: 'list2', label: 'List2', type: 'list', val: 1, onlyMode: 'List' },
+          { key: 'freq1', label: 'Freq1', type: 'freq', val: -1, onlyMode: 'List' },
+          { key: 'freq2', label: 'Freq2', type: 'freq', val: -1, onlyMode: 'List' },
+          { key: 'x1', label: 'x̄1', type: 'num', val: 10, onlyMode: 'Variable' },
+          { key: 'n1', label: 'n1', type: 'num', val: 30, onlyMode: 'Variable' },
+          { key: 'x2', label: 'x̄2', type: 'num', val: 9.5, onlyMode: 'Variable' },
+          { key: 'n2', label: 'n2', type: 'num', val: 30, onlyMode: 'Variable' }
         ],
-        onCalc: f => finish(S.zTest2Sample(getMap(f)), false),
-        onDraw: f => finish(S.zTest2Sample(getMap(f)), true)
+        onCalc: f => run(f, false),
+        onDraw: f => run(f, true)
       });
     } else if (kind === 'Z1P') {
       openForm({
@@ -606,33 +700,80 @@
         onDraw: f => finish(S.zTest2Prop(getMap(f)), true)
       });
     } else if (kind === 'T1S') {
+      const run = (f, draw) => {
+        const m = getMap(f);
+        if (m.dataMode === 'List') {
+          const s1 = statsFromList(m.list, m.freq);
+          if (!s1 || s1.n < 2) { showErr('Need >=2 values in List ' + (m.list + 1)); return; }
+          m.xbar = s1.mean; m.sx = s1.sX; m.n = s1.n;
+        }
+        finish(S.tTest1Sample(m), draw);
+      };
       openForm({
         title: '1-Sample tTest',
         fields: [
+          { key: 'dataMode', label: 'Data', type: 'choice', val: 'List', choices: ['List', 'Variable'] },
           { key: 'tail', label: 'μ', type: 'choice', val: '≠', choices: ['≠', '<', '>'] },
           { key: 'mu0', label: 'μ0', type: 'num', val: 0 },
-          { key: 'xbar', label: 'x̄', type: 'num', val: 0.6 },
-          { key: 'sx', label: 'sx', type: 'num', val: 1.2 },
-          { key: 'n', label: 'n', type: 'num', val: 20 }
+          { key: 'list', label: 'List', type: 'list', val: 0, onlyMode: 'List' },
+          { key: 'freq', label: 'Freq', type: 'freq', val: -1, onlyMode: 'List' },
+          { key: 'xbar', label: 'x̄', type: 'num', val: 0.6, onlyMode: 'Variable' },
+          { key: 'sx', label: 'sx', type: 'num', val: 1.2, onlyMode: 'Variable' },
+          { key: 'n', label: 'n', type: 'num', val: 20, onlyMode: 'Variable' }
         ],
-        onCalc: f => finish(S.tTest1Sample(getMap(f)), false),
-        onDraw: f => finish(S.tTest1Sample(getMap(f)), true)
+        onCalc: f => run(f, false),
+        onDraw: f => run(f, true)
       });
     } else if (kind === 'T2S') {
+      const run = (f, draw) => {
+        const m = getMap(f);
+        m.pooled = m.pooled === 'On';
+        if (m.dataMode === 'List') {
+          const s1 = statsFromList(m.list1, m.freq1), s2 = statsFromList(m.list2, m.freq2);
+          if (!s1 || s1.n < 2 || !s2 || s2.n < 2) { showErr('Need >=2 values in List ' + (m.list1 + 1) + ' & List ' + (m.list2 + 1)); return; }
+          m.x1 = s1.mean; m.sx1 = s1.sX; m.n1 = s1.n;
+          m.x2 = s2.mean; m.sx2 = s2.sX; m.n2 = s2.n;
+        }
+        finish(S.tTest2Sample(m), draw);
+      };
       openForm({
         title: '2-Sample tTest',
         fields: [
+          { key: 'dataMode', label: 'Data', type: 'choice', val: 'List', choices: ['List', 'Variable'] },
           { key: 'tail', label: 'μ1', type: 'choice', val: '≠', choices: ['≠', '<', '>'] },
-          { key: 'x1', label: 'x̄1', type: 'num', val: 12 },
-          { key: 'sx1', label: 'sx1', type: 'num', val: 2 },
-          { key: 'n1', label: 'n1', type: 'num', val: 15 },
-          { key: 'x2', label: 'x̄2', type: 'num', val: 10 },
-          { key: 'sx2', label: 'sx2', type: 'num', val: 2.2 },
-          { key: 'n2', label: 'n2', type: 'num', val: 15 },
+          { key: 'list1', label: 'List1', type: 'list', val: 0, onlyMode: 'List' },
+          { key: 'list2', label: 'List2', type: 'list', val: 1, onlyMode: 'List' },
+          { key: 'freq1', label: 'Freq1', type: 'freq', val: -1, onlyMode: 'List' },
+          { key: 'freq2', label: 'Freq2', type: 'freq', val: -1, onlyMode: 'List' },
+          { key: 'x1', label: 'x̄1', type: 'num', val: 12, onlyMode: 'Variable' },
+          { key: 'sx1', label: 'sx1', type: 'num', val: 2, onlyMode: 'Variable' },
+          { key: 'n1', label: 'n1', type: 'num', val: 15, onlyMode: 'Variable' },
+          { key: 'x2', label: 'x̄2', type: 'num', val: 10, onlyMode: 'Variable' },
+          { key: 'sx2', label: 'sx2', type: 'num', val: 2.2, onlyMode: 'Variable' },
+          { key: 'n2', label: 'n2', type: 'num', val: 15, onlyMode: 'Variable' },
           { key: 'pooled', label: 'Pooled', type: 'choice', val: 'Off', choices: ['Off', 'On'] }
         ],
-        onCalc: f => { const m = getMap(f); m.pooled = m.pooled === 'On'; finish(S.tTest2Sample(m), false); },
-        onDraw: f => { const m = getMap(f); m.pooled = m.pooled === 'On'; finish(S.tTest2Sample(m), true); }
+        onCalc: f => run(f, false),
+        onDraw: f => run(f, true)
+      });
+    } else if (kind === 'TREG') {
+      const run = (f, draw) => {
+        const m = getMap(f);
+        const xs = getListData(m.xList), ys = getListData(m.yList);
+        const fr = m.freq < 0 ? null : getListData(m.freq);
+        if (Math.min(xs.length, ys.length) < 3) { showErr('Need >=3 pairs in List ' + (m.xList + 1) + ' & ' + (m.yList + 1)); return; }
+        finish(S.tTestReg(xs, ys, fr, m.tail), draw);
+      };
+      openForm({
+        title: 'LinearReg tTest',
+        fields: [
+          { key: 'tail', label: 'β & ρ', type: 'choice', val: '≠', choices: ['≠', '<', '>'] },
+          { key: 'xList', label: 'XList', type: 'list', val: 0 },
+          { key: 'yList', label: 'YList', type: 'list', val: 1 },
+          { key: 'freq', label: 'Freq', type: 'freq', val: -1 }
+        ],
+        onCalc: f => run(f, false),
+        onDraw: f => run(f, true)
       });
     } else if (kind === 'CHIGOF') {
       openForm({
@@ -640,45 +781,80 @@
         fields: [
           { key: 'obs', label: 'Observed', type: 'list', val: 0 },
           { key: 'exp', label: 'Expected', type: 'list', val: 1 },
-          { key: 'df', label: 'df', type: 'num', val: 3 }
+          { key: 'df', label: 'df', type: 'num', val: 3 },
+          { key: 'cntrb', label: 'CNTRB', type: 'list', val: 2 }
         ],
         onCalc: f => {
           const m = getMap(f);
           const obs = getListData(m.obs), exp = getListData(m.exp);
           if (!obs.length || !exp.length) { showErr('Fill Observed & Expected Lists'); return; }
-          finish(S.chi2GofTest(obs, exp, m.df), false);
+          const res = S.chi2GofTest(obs, exp, m.df);
+          CG50.State.get().lists[m.cntrb] = res.cntrb;
+          CG50.State.save();
+          finish(res, false);
         },
         onDraw: f => {
           const m = getMap(f);
           const obs = getListData(m.obs), exp = getListData(m.exp);
           if (!obs.length || !exp.length) { showErr('Fill Observed & Expected Lists'); return; }
-          finish(S.chi2GofTest(obs, exp, m.df), true);
+          const res = S.chi2GofTest(obs, exp, m.df);
+          CG50.State.get().lists[m.cntrb] = res.cntrb;
+          CG50.State.save();
+          finish(res, true);
         }
       });
     } else if (kind === 'CHI2WAY') {
       openForm({
         title: 'χ² 2-Way Test',
-        fields: [{ key: 'mat', label: 'Observed', type: 'mat', val: 'A' }],
+        fields: [
+          { key: 'obsMat', label: 'Observed', type: 'mat', val: 'A' },
+          { key: 'expMat', label: 'Expected', type: 'mat', val: 'B' }
+        ],
         onCalc: f => {
-          const mat = CG50.State.get().matrices[f[0].val];
-          if (!mat || mat.rows < 2 || mat.cols < 2) { showErr('Define Mat ' + f[0].val + ' in Run-Matrix'); return; }
+          const m = getMap(f);
+          const mat = CG50.State.get().matrices[m.obsMat];
+          if (!mat || mat.rows < 2 || mat.cols < 2) { showErr('Define Mat ' + m.obsMat + ' in Run-Matrix'); return; }
           const res = S.chi2TwoWayTest(mat);
-          CG50.State.get().matrices.B = res.expected;
+          CG50.State.get().matrices[m.expMat] = res.expected;
+          CG50.State.save();
           finish(res, false);
+        },
+        onDraw: f => {
+          const m = getMap(f);
+          const mat = CG50.State.get().matrices[m.obsMat];
+          if (!mat || mat.rows < 2 || mat.cols < 2) { showErr('Define Mat ' + m.obsMat + ' in Run-Matrix'); return; }
+          const res = S.chi2TwoWayTest(mat);
+          CG50.State.get().matrices[m.expMat] = res.expected;
+          CG50.State.save();
+          finish(res, true);
         }
       });
     } else if (kind === 'F2S') {
+      const run = (f, draw) => {
+        const m = getMap(f);
+        if (m.dataMode === 'List') {
+          const s1 = statsFromList(m.list1, m.freq1), s2 = statsFromList(m.list2, m.freq2);
+          if (!s1 || s1.n < 2 || !s2 || s2.n < 2) { showErr('Need >=2 values in List ' + (m.list1 + 1) + ' & List ' + (m.list2 + 1)); return; }
+          m.sx1 = s1.sX; m.n1 = s1.n; m.sx2 = s2.sX; m.n2 = s2.n;
+        }
+        finish(S.fTest2Sample(m), draw);
+      };
       openForm({
         title: '2-Sample FTest',
         fields: [
+          { key: 'dataMode', label: 'Data', type: 'choice', val: 'List', choices: ['List', 'Variable'] },
           { key: 'tail', label: 'σ1', type: 'choice', val: '≠', choices: ['≠', '<', '>'] },
-          { key: 'sx1', label: 'sx1', type: 'num', val: 3.1 },
-          { key: 'n1', label: 'n1', type: 'num', val: 12 },
-          { key: 'sx2', label: 'sx2', type: 'num', val: 2.0 },
-          { key: 'n2', label: 'n2', type: 'num', val: 12 }
+          { key: 'list1', label: 'List1', type: 'list', val: 0, onlyMode: 'List' },
+          { key: 'list2', label: 'List2', type: 'list', val: 1, onlyMode: 'List' },
+          { key: 'freq1', label: 'Freq1', type: 'freq', val: -1, onlyMode: 'List' },
+          { key: 'freq2', label: 'Freq2', type: 'freq', val: -1, onlyMode: 'List' },
+          { key: 'sx1', label: 'sx1', type: 'num', val: 3.1, onlyMode: 'Variable' },
+          { key: 'n1', label: 'n1', type: 'num', val: 12, onlyMode: 'Variable' },
+          { key: 'sx2', label: 'sx2', type: 'num', val: 2.0, onlyMode: 'Variable' },
+          { key: 'n2', label: 'n2', type: 'num', val: 12, onlyMode: 'Variable' }
         ],
-        onCalc: f => finish(S.fTest2Sample(getMap(f)), false),
-        onDraw: f => finish(S.fTest2Sample(getMap(f)), true)
+        onCalc: f => run(f, false),
+        onDraw: f => run(f, true)
       });
     } else if (kind === 'ANOVA') {
       openForm({
@@ -700,16 +876,46 @@
   function openIntrForm(kind) {
     const S = CG50.StatsCore;
     const getMap = (fields) => Object.fromEntries(fields.map(f => [f.key, f.val]));
+    const statsFromList = (listIdx, freqIdx) => S.calc1Var(getListData(listIdx), freqIdx < 0 ? null : getListData(freqIdx));
     const show = (res) => { resultData = { title: res.title, scroll: 0, rows: res.rows }; view = 'RESULT'; render(); };
     if (kind === 'Z1S') openForm({
       title: '1-Sample ZIntr',
-      fields: [{ key: 'cLevel', label: 'C-Level', type: 'num', val: 0.95 }, { key: 'sigma', label: 'σ', type: 'num', val: 1 }, { key: 'xbar', label: 'x̄', type: 'num', val: 10 }, { key: 'n', label: 'n', type: 'num', val: 30 }],
-      onCalc: f => show(S.zInt1Sample(getMap(f)))
+      fields: [
+        { key: 'dataMode', label: 'Data', type: 'choice', val: 'List', choices: ['List', 'Variable'] },
+        { key: 'cLevel', label: 'C-Level', type: 'num', val: 0.95 },
+        { key: 'sigma', label: 'σ', type: 'num', val: 1 },
+        { key: 'list', label: 'List', type: 'list', val: 0, onlyMode: 'List' },
+        { key: 'freq', label: 'Freq', type: 'freq', val: -1, onlyMode: 'List' },
+        { key: 'xbar', label: 'x̄', type: 'num', val: 10, onlyMode: 'Variable' },
+        { key: 'n', label: 'n', type: 'num', val: 30, onlyMode: 'Variable' }
+      ],
+      onCalc: f => {
+        const m = getMap(f);
+        if (m.dataMode === 'List') { const s1 = statsFromList(m.list, m.freq); if (!s1) { showErr('List ' + (m.list + 1) + ' is empty'); return; } m.xbar = s1.mean; m.n = s1.n; }
+        show(S.zInt1Sample(m));
+      }
     });
     else if (kind === 'Z2S') openForm({
       title: '2-Sample ZIntr',
-      fields: [{ key: 'cLevel', label: 'C-Level', type: 'num', val: 0.95 }, { key: 'sigma1', label: 'σ1', type: 'num', val: 1 }, { key: 'sigma2', label: 'σ2', type: 'num', val: 1 }, { key: 'x1', label: 'x̄1', type: 'num', val: 10 }, { key: 'n1', label: 'n1', type: 'num', val: 30 }, { key: 'x2', label: 'x̄2', type: 'num', val: 9 }, { key: 'n2', label: 'n2', type: 'num', val: 30 }],
-      onCalc: f => show(S.zInt2Sample(getMap(f)))
+      fields: [
+        { key: 'dataMode', label: 'Data', type: 'choice', val: 'List', choices: ['List', 'Variable'] },
+        { key: 'cLevel', label: 'C-Level', type: 'num', val: 0.95 },
+        { key: 'sigma1', label: 'σ1', type: 'num', val: 1 },
+        { key: 'sigma2', label: 'σ2', type: 'num', val: 1 },
+        { key: 'list1', label: 'List1', type: 'list', val: 0, onlyMode: 'List' },
+        { key: 'list2', label: 'List2', type: 'list', val: 1, onlyMode: 'List' },
+        { key: 'freq1', label: 'Freq1', type: 'freq', val: -1, onlyMode: 'List' },
+        { key: 'freq2', label: 'Freq2', type: 'freq', val: -1, onlyMode: 'List' },
+        { key: 'x1', label: 'x̄1', type: 'num', val: 10, onlyMode: 'Variable' },
+        { key: 'n1', label: 'n1', type: 'num', val: 30, onlyMode: 'Variable' },
+        { key: 'x2', label: 'x̄2', type: 'num', val: 9, onlyMode: 'Variable' },
+        { key: 'n2', label: 'n2', type: 'num', val: 30, onlyMode: 'Variable' }
+      ],
+      onCalc: f => {
+        const m = getMap(f);
+        if (m.dataMode === 'List') { const s1 = statsFromList(m.list1, m.freq1), s2 = statsFromList(m.list2, m.freq2); if (!s1 || !s2) { showErr('Fill both Lists'); return; } m.x1 = s1.mean; m.n1 = s1.n; m.x2 = s2.mean; m.n2 = s2.n; }
+        show(S.zInt2Sample(m));
+      }
     });
     else if (kind === 'Z1P') openForm({
       title: '1-Prop ZIntr',
@@ -723,13 +929,43 @@
     });
     else if (kind === 'T1S') openForm({
       title: '1-Sample tIntr',
-      fields: [{ key: 'cLevel', label: 'C-Level', type: 'num', val: 0.95 }, { key: 'xbar', label: 'x̄', type: 'num', val: 10 }, { key: 'sx', label: 'sx', type: 'num', val: 2 }, { key: 'n', label: 'n', type: 'num', val: 20 }],
-      onCalc: f => show(S.tInt1Sample(getMap(f)))
+      fields: [
+        { key: 'dataMode', label: 'Data', type: 'choice', val: 'List', choices: ['List', 'Variable'] },
+        { key: 'cLevel', label: 'C-Level', type: 'num', val: 0.95 },
+        { key: 'list', label: 'List', type: 'list', val: 0, onlyMode: 'List' },
+        { key: 'freq', label: 'Freq', type: 'freq', val: -1, onlyMode: 'List' },
+        { key: 'xbar', label: 'x̄', type: 'num', val: 10, onlyMode: 'Variable' },
+        { key: 'sx', label: 'sx', type: 'num', val: 2, onlyMode: 'Variable' },
+        { key: 'n', label: 'n', type: 'num', val: 20, onlyMode: 'Variable' }
+      ],
+      onCalc: f => {
+        const m = getMap(f);
+        if (m.dataMode === 'List') { const s1 = statsFromList(m.list, m.freq); if (!s1 || s1.n < 2) { showErr('Need >=2 values in List ' + (m.list + 1)); return; } m.xbar = s1.mean; m.sx = s1.sX; m.n = s1.n; }
+        show(S.tInt1Sample(m));
+      }
     });
     else if (kind === 'T2S') openForm({
       title: '2-Sample tIntr',
-      fields: [{ key: 'cLevel', label: 'C-Level', type: 'num', val: 0.95 }, { key: 'x1', label: 'x̄1', type: 'num', val: 12 }, { key: 'sx1', label: 'sx1', type: 'num', val: 2 }, { key: 'n1', label: 'n1', type: 'num', val: 15 }, { key: 'x2', label: 'x̄2', type: 'num', val: 10 }, { key: 'sx2', label: 'sx2', type: 'num', val: 2.2 }, { key: 'n2', label: 'n2', type: 'num', val: 15 }, { key: 'pooled', label: 'Pooled', type: 'choice', val: 'Off', choices: ['Off', 'On'] }],
-      onCalc: f => { const m = getMap(f); m.pooled = m.pooled === 'On'; show(S.tInt2Sample(m)); }
+      fields: [
+        { key: 'dataMode', label: 'Data', type: 'choice', val: 'List', choices: ['List', 'Variable'] },
+        { key: 'cLevel', label: 'C-Level', type: 'num', val: 0.95 },
+        { key: 'list1', label: 'List1', type: 'list', val: 0, onlyMode: 'List' },
+        { key: 'list2', label: 'List2', type: 'list', val: 1, onlyMode: 'List' },
+        { key: 'freq1', label: 'Freq1', type: 'freq', val: -1, onlyMode: 'List' },
+        { key: 'freq2', label: 'Freq2', type: 'freq', val: -1, onlyMode: 'List' },
+        { key: 'x1', label: 'x̄1', type: 'num', val: 12, onlyMode: 'Variable' },
+        { key: 'sx1', label: 'sx1', type: 'num', val: 2, onlyMode: 'Variable' },
+        { key: 'n1', label: 'n1', type: 'num', val: 15, onlyMode: 'Variable' },
+        { key: 'x2', label: 'x̄2', type: 'num', val: 10, onlyMode: 'Variable' },
+        { key: 'sx2', label: 'sx2', type: 'num', val: 2.2, onlyMode: 'Variable' },
+        { key: 'n2', label: 'n2', type: 'num', val: 15, onlyMode: 'Variable' },
+        { key: 'pooled', label: 'Pooled', type: 'choice', val: 'Off', choices: ['Off', 'On'] }
+      ],
+      onCalc: f => {
+        const m = getMap(f); m.pooled = m.pooled === 'On';
+        if (m.dataMode === 'List') { const s1 = statsFromList(m.list1, m.freq1), s2 = statsFromList(m.list2, m.freq2); if (!s1 || s1.n < 2 || !s2 || s2.n < 2) { showErr('Need >=2 values in both Lists'); return; } m.x1 = s1.mean; m.sx1 = s1.sX; m.n1 = s1.n; m.x2 = s2.mean; m.sx2 = s2.sX; m.n2 = s2.n; }
+        show(S.tInt2Sample(m));
+      }
     });
   }
 
@@ -932,10 +1168,11 @@
 
     if (view === 'FORM' && formState) {
       const fs = formState;
-      const curF = fs.fields[fs.cursor];
+      const visFields = getVisibleFormFields(fs);
+      const curF = visFields[fs.cursor];
       if (key === 'EXIT') { commitFormField(); view = 'LIST'; formState = null; render(); return true; }
-      if (key === 'UP') { commitFormField(); fs.cursor = (fs.cursor - 1 + fs.fields.length) % fs.fields.length; render(); return true; }
-      if (key === 'DOWN') { commitFormField(); fs.cursor = (fs.cursor + 1) % fs.fields.length; render(); return true; }
+      if (key === 'UP') { commitFormField(); fs.cursor = (fs.cursor - 1 + visFields.length) % visFields.length; render(); return true; }
+      if (key === 'DOWN') { commitFormField(); fs.cursor = (fs.cursor + 1) % visFields.length; render(); return true; }
       if (key === 'DEL') { if (fs.editing) { fs.buf = fs.buf.slice(0, -1); render(); } return true; }
       if (key === 'AC') { fs.editing = false; fs.buf = ''; render(); return true; }
 
@@ -950,6 +1187,11 @@
         if (key === 'F3' || key === 'LEFT') { curF.val = (curF.val + 25) % 26; render(); return true; }
         if (key === 'F4' || key === 'RIGHT') { curF.val = (curF.val + 1) % 26; render(); return true; }
       }
+      if (curF && curF.type === 'freq') {
+        if (key === 'F3') { curF.val = -1; render(); return true; }
+        if (key === 'F4' || key === 'LEFT') { curF.val = Math.max(-1, curF.val - 1); render(); return true; }
+        if (key === 'F5' || key === 'RIGHT') { curF.val = Math.min(25, curF.val + 1); render(); return true; }
+      }
       if (curF && curF.type === 'mat') {
         if (key === 'F3' || key === 'LEFT') { curF.val = String.fromCharCode(((curF.val.charCodeAt(0) - 65 + 25) % 26) + 65); render(); return true; }
         if (key === 'F4' || key === 'RIGHT') { curF.val = String.fromCharCode(((curF.val.charCodeAt(0) - 65 + 1) % 26) + 65); render(); return true; }
@@ -959,8 +1201,8 @@
       if (key === 'F2' && fs.onDraw && (!curF || curF.type !== 'choice')) { commitFormField(); fs.onDraw(fs.fields); return true; }
       if (key === 'F6' && (!curF || curF.type !== 'choice')) { commitFormField(); view = 'LIST'; formState = null; render(); return true; }
       if (key === 'EXE') {
-        if (fs.editing) { commitFormField(); fs.cursor = Math.min(fs.fields.length - 1, fs.cursor + 1); render(); }
-        else if (fs.cursor < fs.fields.length - 1) { fs.cursor++; render(); }
+        if (fs.editing) { commitFormField(); fs.cursor = Math.min(visFields.length - 1, fs.cursor + 1); render(); }
+        else if (fs.cursor < visFields.length - 1) { fs.cursor++; render(); }
         else { commitFormField(); fs.onCalc(fs.fields); }
         return true;
       }
@@ -973,6 +1215,12 @@
 
     // LIST view softkeys
     if (/^F[1-6]$/.test(key)) {
+      if (row === -1 && cellEditing) {
+        const ins = ['List ', 'ln(', 'log(', '√(', 'Seq(,x,1,10,1)', null][parseInt(key[1], 10) - 1];
+        if (key === 'F6') { cellBuf = ''; render(); return true; }
+        if (ins) { cellBuf += ins; render(); return true; }
+        return true;
+      }
       commitListCell();
       const i = parseInt(key[1], 10) - 1;
       if (listMenu === 'MAIN_1') {
@@ -983,9 +1231,9 @@
         const L = st.lists[col];
         if (key === 'F1') { L.sort((a, b) => a - b); CG50.State.save(); render(); return true; }
         if (key === 'F2') { L.sort((a, b) => b - a); CG50.State.save(); render(); return true; }
-        if (key === 'F3' && row < L.length) { L.splice(row, 1); CG50.State.save(); render(); return true; }
+        if (key === 'F3' && row >= 0 && row < L.length) { L.splice(row, 1); CG50.State.save(); render(); return true; }
         if (key === 'F4') { st.lists[col] = []; row = 0; CG50.State.save(); render(); return true; }
-        if (key === 'F5') { L.splice(row, 0, 0); CG50.State.save(); render(); return true; }
+        if (key === 'F5' && row >= 0) { L.splice(row, 0, 0); CG50.State.save(); render(); return true; }
         if (key === 'F6') { listMenu = 'MAIN_1'; render(); return true; }
       }
       if (listMenu === 'GRPH') {
@@ -1030,7 +1278,7 @@
         if (key === 'F5') { openTestForm('ANOVA'); return true; }
       }
       if (listMenu === 'TEST_Z') { const m = ['Z1S', 'Z2S', 'Z1P', 'Z2P'][i]; if (m) openTestForm(m); return true; }
-      if (listMenu === 'TEST_T') { const m = ['T1S', 'T2S'][i]; if (m) openTestForm(m); return true; }
+      if (listMenu === 'TEST_T') { const m = ['T1S', 'T2S', 'TREG'][i]; if (m) openTestForm(m); return true; }
       if (listMenu === 'TEST_CHI') { const m = ['CHIGOF', 'CHI2WAY'][i]; if (m) openTestForm(m); return true; }
       if (listMenu === 'INTR') {
         if (key === 'F1') { listMenu = 'INTR_Z'; render(); return true; }
@@ -1057,30 +1305,37 @@
       return true;
     }
 
-    // Navigation & editing inside List editor
+    // Navigation & editing inside List editor (row === -1 is the List N formula header!)
     if (key === 'EXIT') {
       if (cellEditing) { cellEditing = false; cellBuf = ''; render(); return true; }
       if (listMenu !== 'MAIN_1') { listMenu = 'MAIN_1'; render(); return true; }
       return false;
     }
-    if (key === 'UP') { commitListCell(); row = Math.max(0, row - 1); render(); return true; }
+    if (key === 'UP') { commitListCell(); row = Math.max(-1, row - 1); render(); return true; }
     if (key === 'DOWN') { commitListCell(); row = Math.min(99, row + 1); render(); return true; }
     if (key === 'LEFT') { commitListCell(); col = Math.max(0, col - 1); render(); return true; }
     if (key === 'RIGHT') { commitListCell(); col = Math.min(25, col + 1); render(); return true; }
     if (key === 'DEL') {
       if (cellEditing) { cellBuf = cellBuf.slice(0, -1); render(); }
-      else if (row < st.lists[col].length) { st.lists[col].splice(row, 1); CG50.State.save(); render(); }
+      else if (row >= 0 && row < st.lists[col].length) { st.lists[col].splice(row, 1); CG50.State.save(); render(); }
       return true;
     }
     if (key === 'AC') { cellEditing = false; cellBuf = ''; render(); return true; }
     if (key === 'EXE') {
+      const wasHeader = row === -1;
       commitListCell();
-      row = Math.min(99, row + 1);
+      row = wasHeader ? 0 : Math.min(99, row + 1);
       render(); return true;
     }
     if (key === 'NEG') { insertText('-'); return true; }
     if (key === 'FRAC') { insertText('/'); return true; }
     if (key === 'EXP10') { insertText('×10^'); return true; }
+    if (key === 'List') { insertText('List '); return true; }
+    const statFuncs = {
+      'ln': 'ln(', 'log': 'log(', '10^': '10^(', 'e^': 'e^(', '√': '√(', '∛': '∛(',
+      'sin': 'sin(', 'cos': 'cos(', 'tan': 'tan(', 'x²': '²', 'x⁻¹': '⁻¹', '^': '^', 'π': 'π'
+    };
+    if (statFuncs[key]) { insertText(statFuncs[key]); return true; }
     if (typeof key === 'string' && key.length === 1) { insertText(key); return true; }
     return false;
   }
