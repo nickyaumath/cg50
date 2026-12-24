@@ -753,6 +753,63 @@
     if (pooled) rows.push(['sp', sp]);
     return { title: '2-Sample tTest', rows, dist: 't', df, stat: t, tail };
   }
+  function tTestReg(xs, ys, freqs = null, tail = '≠') {
+    const len = Math.min(xs.length, ys.length);
+    const pts = [];
+    let n = 0;
+    for (let i = 0; i < len; i++) {
+      const f = freqs ? freqs[i] : 1;
+      if (!f || f <= 0) continue;
+      pts.push({ x: xs[i], y: ys[i], f });
+      n += f;
+    }
+    if (n <= 2) return null;
+    let sumX = 0, sumY = 0, sumX2 = 0, sumY2 = 0, sumXY = 0;
+    for (const p of pts) {
+      sumX += p.x * p.f;
+      sumY += p.y * p.f;
+      sumX2 += p.x * p.x * p.f;
+      sumY2 += p.y * p.y * p.f;
+      sumXY += p.x * p.y * p.f;
+    }
+    const sxx = sumX2 - (sumX * sumX) / n;
+    const syy = sumY2 - (sumY * sumY) / n;
+    const sxy = sumXY - (sumX * sumY) / n;
+    if (sxx <= 0 || syy <= 0) return null;
+    const b = sxy / sxx;
+    const a = (sumY - b * sumX) / n;
+    const r = Math.max(-1, Math.min(1, sxy / Math.sqrt(sxx * syy)));
+    const r2 = r * r;
+    const df = n - 2;
+    let sse = 0;
+    for (const p of pts) {
+      const resid = p.y - (a + b * p.x);
+      sse += p.f * resid * resid;
+    }
+    const s = Math.sqrt(Math.max(0, sse / df));
+    const seB = s / Math.sqrt(sxx);
+    const t = seB === 0 ? (b >= 0 ? 1e9 : -1e9) : b / seB;
+    const pVal = pValFromTail(tCdf(t, df), tail);
+    return {
+      title: 'LinearReg tTest',
+      rows: [
+        ['β & ρ', `${tail}0`],
+        ['t', t],
+        ['p', pVal],
+        ['df', df],
+        ['a', a],
+        ['b', b],
+        ['s', s],
+        ['r', r],
+        ['r²', r2]
+      ],
+      dist: 't',
+      df,
+      stat: t,
+      tail
+    };
+  }
+
   function chi2GofTest(obs, exp, df) {
     let chi2 = 0;
     const cntrb = [];
@@ -870,7 +927,7 @@
     hyperPmf, hyperCdfRange, hyperInv,
     calc1Var, calc2Var, calcRegression,
     zTest1Sample, zTest2Sample, zTest1Prop, zTest2Prop,
-    tTest1Sample, tTest2Sample, chi2GofTest, chi2TwoWayTest, fTest2Sample, anova1Way,
+    tTest1Sample, tTest2Sample, tTestReg, chi2GofTest, chi2TwoWayTest, fTest2Sample, anova1Way,
     zInt1Sample, zInt2Sample, zInt1Prop, zInt2Prop, tInt1Sample, tInt2Sample
   };
 })(window);
