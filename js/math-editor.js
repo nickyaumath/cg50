@@ -138,6 +138,20 @@
       }
     }
 
+    // Insert 2D vertical Matrix template (rows × cols) — authentic Casio fx-CG50!
+    insertMatrix(rows = 2, cols = 2) {
+      const seq = this.getSeq();
+      const node = { type: 'mat', rows, cols };
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          node[`c_${r}_${c}`] = [];
+        }
+      }
+      seq.splice(this.index, 0, node);
+      this.path.push({ node, slot: 'c_0_0' });
+      this.index = 0;
+    }
+
     // ---------- Cursor Navigation (LEFT / RIGHT / UP / DOWN) ----------
     // Returns true if cursor moved internally, false if at outer boundary (so app can use arrow)
     moveLeft() {
@@ -189,6 +203,18 @@
         const top = this.path[this.path.length - 1];
         const slots = getSlots(top.node);
         const sIdx = slots.indexOf(top.slot);
+        // Inside a 2D matrix, RIGHT moves cell-by-cell across the row, and at end of last cell exits right!
+        if (top.node.type === 'mat') {
+          if (sIdx < slots.length - 1) {
+            top.slot = slots[sIdx + 1];
+            this.index = 0;
+            return true;
+          }
+          this.path.pop();
+          const parentSeq = this.getSeq();
+          this.index = parentSeq.indexOf(top.node) + 1;
+          return true;
+        }
         // From numerator to denominator on RIGHT if denominator is empty (fast entry),
         // or from whole to num in mixfrac; otherwise exit right past node!
         if (sIdx < slots.length - 1 && (top.slot === 'whole' || top.node[slots[sIdx + 1]].length === 0)) {
@@ -205,9 +231,19 @@
     }
 
     moveDown() {
-      // Find nearest enclosing frac/mixfrac where we're in num -> jump to den, or pow -> exit right
+      // Find nearest enclosing mat / frac / mixfrac / pow
       for (let i = this.path.length - 1; i >= 0; i--) {
         const step = this.path[i];
+        if (step.node.type === 'mat') {
+          const [, rStr, cStr] = step.slot.split('_');
+          const r = parseInt(rStr, 10), c = parseInt(cStr, 10);
+          if (r + 1 < step.node.rows) {
+            this.path = this.path.slice(0, i + 1);
+            this.path[i].slot = `c_${r + 1}_${c}`;
+            this.index = step.node[this.path[i].slot].length;
+            return true;
+          }
+        }
         if ((step.node.type === 'frac' || step.node.type === 'mixfrac') && step.slot === 'num') {
           this.path = this.path.slice(0, i + 1);
           this.path[i].slot = 'den';
@@ -225,9 +261,19 @@
     }
 
     moveUp() {
-      // Find nearest enclosing frac/mixfrac where we're in den -> jump to num
+      // Find nearest enclosing mat / frac / mixfrac
       for (let i = this.path.length - 1; i >= 0; i--) {
         const step = this.path[i];
+        if (step.node.type === 'mat') {
+          const [, rStr, cStr] = step.slot.split('_');
+          const r = parseInt(rStr, 10), c = parseInt(cStr, 10);
+          if (r > 0) {
+            this.path = this.path.slice(0, i + 1);
+            this.path[i].slot = `c_${r - 1}_${c}`;
+            this.index = step.node[this.path[i].slot].length;
+            return true;
+          }
+        }
         if ((step.node.type === 'frac' || step.node.type === 'mixfrac') && step.slot === 'den') {
           this.path = this.path.slice(0, i + 1);
           this.path[i].slot = 'num';
@@ -295,6 +341,23 @@
           this.index = pos;
           return true;
         }
+        if (top.node.type === 'mat') {
+          const slots = getSlots(top.node);
+          const allEmpty = slots.every(s => top.node[s].length === 0);
+          if (allEmpty) {
+            parentSeq.splice(pos, 1);
+            this.index = pos;
+          } else {
+            const sIdx = slots.indexOf(top.slot);
+            if (sIdx > 0) {
+              this.path.push({ node: top.node, slot: slots[sIdx - 1] });
+              this.index = top.node[slots[sIdx - 1]].length;
+            } else {
+              this.index = pos;
+            }
+          }
+          return true;
+        }
       }
       return false;
     }
@@ -327,6 +390,11 @@
     if (node.type === 'mixfrac') return ['whole', 'num', 'den'];
     if (node.type === 'sqrt' || node.type === 'cbrt') return ['body'];
     if (node.type === 'pow') return ['exp'];
+    if (node.type === 'mat') {
+      const s = [];
+      for (let r = 0; r < node.rows; r++) for (let c = 0; c < node.cols; c++) s.push(`c_${r}_${c}`);
+      return s;
+    }
     return [];
   }
 
@@ -366,6 +434,15 @@
         const e = seqToExpr(node.exp);
         return e.length === 1 && /[0-9a-zA-Z]/.test(e) ? `^${e}` : `^(${e})`;
       }
+      if (node.type === 'mat') {
+        const rowStrs = [];
+        for (let r = 0; r < node.rows; r++) {
+          const cols = [];
+          for (let c = 0; c < node.cols; c++) cols.push(seqToExpr(node[`c_${r}_${c}`]) || '0');
+          rowStrs.push('[' + cols.join(',') + ']');
+        }
+        return '[' + rowStrs.join('') + ']';
+      }
       return '';
     }).join('');
   }
@@ -374,17 +451,59 @@
   function exprToSeq(str) {
     const seq = [];
     let i = 0;
-    const findClose = (s, openIdx) => {
+    const findClose = (s, openIdx, openCh = '(', closeCh = ')') => {
       let d = 0;
       for (let k = openIdx; k < s.length; k++) {
-        if (s[k] === '(') d++;
-        else if (s[k] === ')') { d--; if (d === 0) return k; }
+        if (s[k] === openCh) d++;
+        else if (s[k] === closeCh) { d--; if (d === 0) return k; }
       }
       return -1;
     };
 
     while (i < str.length) {
       const rest = str.slice(i);
+      // Detect serialized 2D matrix [[a,b][c,d]]
+      if (rest.startsWith('[[')) {
+        const matEnd = findClose(str, i, '[', ']');
+        if (matEnd !== -1) {
+          const inner = str.slice(i + 1, matEnd);
+          const rows = [];
+          let p = 0, ok = true;
+          while (p < inner.length) {
+            if (inner[p] === '[') {
+              const rEnd = findClose(inner, p, '[', ']');
+              if (rEnd === -1) { ok = false; break; }
+              const rowBody = inner.slice(p + 1, rEnd);
+              // Split top-level commas inside row
+              const cells = [];
+              let depth = 0, stIdx = 0;
+              for (let q = 0; q < rowBody.length; q++) {
+                if ('([{'.includes(rowBody[q])) depth++;
+                else if (')]}'.includes(rowBody[q])) depth--;
+                else if (rowBody[q] === ',' && depth === 0) {
+                  cells.push(rowBody.slice(stIdx, q));
+                  stIdx = q + 1;
+                }
+              }
+              cells.push(rowBody.slice(stIdx));
+              rows.push(cells);
+              p = rEnd + 1;
+              if (inner[p] === ',') p++;
+            } else { ok = false; break; }
+          }
+          if (ok && rows.length > 0 && rows.every(r => r.length === rows[0].length)) {
+            const matNode = { type: 'mat', rows: rows.length, cols: rows[0].length };
+            for (let r = 0; r < rows.length; r++) {
+              for (let c = 0; c < rows[0].length; c++) {
+                matNode[`c_${r}_${c}`] = exprToSeq(rows[r][c]);
+              }
+            }
+            seq.push(matNode);
+            i = matEnd + 1;
+            continue;
+          }
+        }
+      }
       // Detect serialized fraction ((num)/(den))
       if (rest.startsWith('((')) {
         const outerEnd = findClose(str, i);
@@ -447,7 +566,7 @@
 
   function seqHasTall(seq) {
     for (const nd of seq) {
-      if (nd.type === 'frac' || nd.type === 'mixfrac') return true;
+      if (nd.type === 'frac' || nd.type === 'mixfrac' || nd.type === 'mat') return true;
       if ((nd.type === 'sqrt' || nd.type === 'cbrt') && seqHasTall(nd.body)) return true;
     }
     return false;
@@ -491,9 +610,9 @@
       let out = '';
       for (let i = start; i <= end; i++) {
         if (isActive && i === activeIdx) {
-          // If right after a tall group/fraction, make caret tall like Casio fx-CG50!
+          // If right after a tall group/fraction/matrix, make caret tall like Casio fx-CG50!
           const prevNd = i > 0 ? seq[i - 1] : null;
-          const prevTall = prevNd && (prevNd.type === 'frac' || prevNd.type === 'mixfrac' || (prevNd.type === 'char' && prevNd.text === ')' && seqHasTall(seq)));
+          const prevTall = prevNd && (prevNd.type === 'frac' || prevNd.type === 'mixfrac' || prevNd.type === 'mat' || (prevNd.type === 'char' && prevNd.text === ')' && seqHasTall(seq)));
           out += `<span class="me-caret${prevTall ? ' me-caret-tall' : ''}"></span>`;
         }
         if (i === end) break;
@@ -534,6 +653,14 @@
           out += `<span class="me-sqrt">${nd.type === 'cbrt' ? '<sup class="m-root-idx">3</sup>' : ''}<span class="m-rad">√</span><span class="me-rad-body">${renderSeqHTML(nd.body, activeSeq, activeIdx, false, depth)}</span></span>`;
         } else if (nd.type === 'pow') {
           out += `<sup class="me-pow">${renderSeqHTML(nd.exp, activeSeq, activeIdx, false, depth)}</sup>`;
+        } else if (nd.type === 'mat') {
+          let cellsHTML = '';
+          for (let r = 0; r < nd.rows; r++) {
+            for (let c = 0; c < nd.cols; c++) {
+              cellsHTML += `<span class="me-mat-cell">${renderSeqHTML(nd[`c_${r}_${c}`], activeSeq, activeIdx, false, depth)}</span>`;
+            }
+          }
+          out += `<span class="me-mat"><span class="m-mat-l"></span><span class="me-mat-grid" style="grid-template-columns:repeat(${nd.cols}, auto)">${cellsHTML}</span><span class="m-mat-r"></span></span>`;
         }
       }
       return out;
