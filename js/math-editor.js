@@ -560,7 +560,8 @@
     if (text === 'π') return `<span class="m-sym">π</span>`;
     if (text === '-') return `<span class="m-op">−</span>`;
     if (text === '*') return `<span class="m-op">×</span>`;
-    if (text === '×10^') return `×10<sup></sup>`;
+    if (text === '×10^') return `×<span class="m-dig">10</span><sup></sup>`;
+    if (/^[0-9.]+$/.test(text)) return `<span class="m-dig">${escapeHTML(text)}</span>`;
     return escapeHTML(text);
   }
 
