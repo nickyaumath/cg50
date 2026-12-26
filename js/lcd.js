@@ -106,20 +106,28 @@
     }
   }
 
-  // ---------- F1–F6 Softkey Bar ----------
-  // items: array of up to 6 entries: null | string | { label, submenu?: bool, active?: bool, icon?: string, next?: bool }
+  // ---------- F1–F6 Softkey Bar (Authentic fx-CG50 two-style tabs: white outlined actions & ▷ vs dark chamfered submenus!) ----------
+  // items: null (hide bar completely) | array of up to 6 entries:
+  //   null | string | { label, submenu?: bool, active?: bool, html?: string, next?: bool }
   function renderSoftkeys(items = []) {
     if (!softkeysEl) return;
+    if (items === null) {
+      softkeysEl.innerHTML = '';
+      softkeysEl.classList.add('hidden');
+      return;
+    }
+    softkeysEl.classList.remove('hidden');
     let html = '';
     for (let i = 0; i < 6; i++) {
       const it = items[i];
       if (!it) {
         html += `<div class="lcd-fkey lcd-fkey-empty" data-fkey="F${i + 1}"></div>`;
       } else if (typeof it === 'string') {
-        const isSub = it.startsWith('▶') || it.startsWith('▸');
         const isNext = it === '▶' || it === '▷';
-        const cls = isNext ? 'lcd-fkey lcd-fkey-next' : isSub ? 'lcd-fkey lcd-fkey-sub' : 'lcd-fkey lcd-fkey-filled';
-        html += `<button type="button" class="${cls}" data-fkey="F${i + 1}">${escapeHTML(it)}</button>`;
+        const isSub = !isNext && (it.startsWith('▶') || it.startsWith('▸'));
+        const cls = isNext ? 'lcd-fkey lcd-fkey-next' : isSub ? 'lcd-fkey lcd-fkey-sub' : 'lcd-fkey lcd-fkey-action';
+        const label = isNext ? '▷' : it;
+        html += `<button type="button" class="${cls}" data-fkey="F${i + 1}">${escapeHTML(label)}</button>`;
       } else {
         const cls = it.next
           ? 'lcd-fkey lcd-fkey-next'
@@ -127,8 +135,8 @@
             ? 'lcd-fkey lcd-fkey-active'
             : it.submenu
               ? 'lcd-fkey lcd-fkey-sub'
-              : 'lcd-fkey lcd-fkey-filled';
-        const inner = it.html || escapeHTML(it.label || '');
+              : 'lcd-fkey lcd-fkey-action';
+        const inner = it.html || escapeHTML(it.next ? '▷' : (it.label || ''));
         html += `<button type="button" class="${cls}" data-fkey="F${i + 1}">${inner}</button>`;
       }
     }
