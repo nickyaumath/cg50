@@ -206,6 +206,15 @@ body {
   font-weight: 500;
   letter-spacing: 0.1px;
 }
+.lcd-badge-btn {
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.lcd-badge-btn:hover {
+  background: #0284c7;
+  color: #ffffff;
+  border-color: #0369a1;
+}
 .lcd-mod {
   font-size: 9.5px;
   font-weight: 800;
@@ -522,6 +531,12 @@ body {
   line-height: 1;
   padding-right: 1px;
 }
+.m-dig, .m-num {
+  font-family: 'Roboto Mono', 'Consolas', 'DejaVu Sans Mono', monospace;
+  font-weight: 500;
+  font-size: 0.96em;
+  letter-spacing: -0.2px;
+}
 .m-sym {
   font-family: 'STIX Two Text', 'Times New Roman', Georgia, serif;
   font-style: italic;
@@ -650,6 +665,8 @@ body {
   overflow: hidden;
   white-space: nowrap;
   cursor: pointer;
+  font-family: 'Roboto Mono', 'Consolas', monospace;
+  font-weight: 500;
 }
 .cg-sheet td.cg-cell-sel { background: #1e293b; color: #ffffff; font-weight: 700; }
 .cg-cell-bar {
@@ -670,7 +687,8 @@ body {
   align-items: center;
   flex-wrap: wrap;
   gap: 0.5px;
-  line-height: 1.15;
+  line-height: 1.2;
+  padding-top: 0.35em;
 }
 .me-frac {
   display: inline-flex;
@@ -755,10 +773,21 @@ body {
 }
 .me-pow {
   font-size: 0.72em;
-  vertical-align: super;
   display: inline-flex;
   align-items: baseline;
+  align-self: flex-start;
+  position: relative;
+  top: -0.45em;
   margin-left: 1px;
+  margin-bottom: 0.3em;
+  line-height: 1;
+}
+.me-pow .me-box {
+  width: 8px;
+  height: 10px;
+}
+.me-pow .me-caret {
+  height: 1em;
 }
 .me-box {
   display: inline-flex;
