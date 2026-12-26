@@ -249,6 +249,8 @@
       if (e.altKey) {
         const low = k.toLowerCase();
         if (low === 'm') { e.preventDefault(); pressPhysicalKey('MENU'); return; }
+        if (low === 'e') { e.preventDefault(); pressPhysicalKey('EXIT'); return; }
+        if (low === 'o') { e.preventDefault(); pressPhysicalKey('OPTN'); return; }
         if (low === 'u') { e.preventDefault(); stCur.overlay = stCur.overlay === 'SETUP' ? null : 'SETUP'; render(); return; }
         if (low === 'd') { e.preventDefault(); pressPhysicalKey('S_D'); return; }
         if (low === 'h') { e.preventDefault(); pressPhysicalKey('POW'); return; }
@@ -261,7 +263,7 @@
       if (/^F[1-6]$/.test(k)) { e.preventDefault(); pressPhysicalKey(k); return; }
       if (k === 'Enter') { e.preventDefault(); pressPhysicalKey('EXE'); return; }
       if (k === 'Backspace') { e.preventDefault(); pressPhysicalKey('DEL'); return; }
-      if (k === 'Escape') { e.preventDefault(); pressPhysicalKey('EXIT'); return; }
+      if (k === 'Escape') { e.preventDefault(); pressPhysicalKey('AC'); return; }
       if (k === 'Delete') { e.preventDefault(); pressPhysicalKey('AC'); return; }
       if (k === 'ArrowUp') { e.preventDefault(); pressPhysicalKey('UP'); return; }
       if (k === 'ArrowDown') { e.preventDefault(); pressPhysicalKey('DOWN'); return; }
