@@ -236,7 +236,9 @@ body {
   background: #ffffff;
 }
 
-/* Softkey Bar (20px) - Authentic fx-CG50 chamfered navy tabs (Image 4) */
+/* Softkey Bar (20px) - Authentic fx-CG50 two-style tabs (Images 1 & 4):
+ *  - .lcd-fkey-action / .lcd-fkey-next : crisp white box with dark 1.5px border
+ *  - .lcd-fkey-sub                     : dark navy filled tab with bottom-right chamfer */
 .lcd-softkeys {
   height: 20px;
   min-height: 20px;
@@ -245,14 +247,14 @@ body {
   display: grid;
   grid-template-columns: repeat(6, 1fr);
   gap: 2.5px;
-  padding: 1.5px 3px 1px;
+  padding: 1.5px 3px 1.5px;
 }
 .lcd-fkey {
   border: none;
   font-family: 'Barlow Condensed', 'Bahnschrift Condensed', 'Arial Narrow', sans-serif;
   font-size: 12px;
   font-weight: 500;
-  letter-spacing: 0.3px;
+  letter-spacing: 0.25px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -263,23 +265,27 @@ body {
   line-height: 1;
 }
 .lcd-fkey-empty { background: transparent; cursor: default; }
-.lcd-fkey-filled {
-  background: #273045;
-  color: #ffffff;
-  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%);
+.lcd-fkey-action {
+  background: #ffffff;
+  color: #111827;
+  border: 1.4px solid #1e293b;
+  border-radius: 1px;
 }
-.lcd-fkey-filled:hover { background: #172033; }
-.lcd-fkey-sub {
-  background: #273045;
-  color: #ffffff;
-  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%);
-}
-.lcd-fkey-sub:hover { background: #1d3557; }
+.lcd-fkey-action:hover { background: #e0f2fe; }
 .lcd-fkey-next {
-  background: #334155;
-  color: #fff;
+  background: #ffffff;
+  color: #111827;
+  border: 1.4px solid #1e293b;
+  border-radius: 1px;
+  font-size: 13px;
+}
+.lcd-fkey-next:hover { background: #e0f2fe; }
+.lcd-fkey-sub, .lcd-fkey-filled {
+  background: #222a3a;
+  color: #ffffff;
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%);
 }
+.lcd-fkey-sub:hover, .lcd-fkey-filled:hover { background: #111827; }
 .lcd-fkey-active {
   background: #0284c7;
   color: #ffffff;
@@ -847,7 +853,22 @@ body {
   border-radius: 2px;
 }
 .gf-item.gf-item-active {
-  background: #f0f9ff;
+  background: #1d6fe2;
+  color: #ffffff;
+}
+.gf-item.gf-item-active .gf-ytag,
+.gf-item.gf-item-active .gf-expr-live,
+.gf-item.gf-item-active .gf-style-preview,
+.gf-item.gf-item-active .me-bar {
+  color: #ffffff !important;
+}
+.gf-item.gf-item-active .gf-sel-box {
+  background: #ffffff;
+  color: #1d6fe2;
+}
+.gf-item.gf-item-editing {
+  background: #eef6ff;
+  color: #111827;
 }
 .gf-item-left {
   display: flex;
