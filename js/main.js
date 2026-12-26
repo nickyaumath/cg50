@@ -221,15 +221,41 @@
       btn.addEventListener('click', () => pressPhysicalKey(btn.dataset.key));
     });
 
-    // PC Keyboard bindings
+    // PC Keyboard bindings (including tap-Shift for SHIFT button, Shift+S/C/T for arcsin/arccos/arctan,
+    // Alt+H for index ^, Alt+A for Ans, Alt+S/C/T for sin/cos/tan)
+    let shiftSoloPending = false;
+
+    document.addEventListener('keyup', (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+      if (e.key === 'Shift' && shiftSoloPending) {
+        shiftSoloPending = false;
+        pressPhysicalKey('SHIFT');
+      }
+    });
+
     document.addEventListener('keydown', (e) => {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
       const k = e.key;
 
+      if (k === 'Shift') {
+        if (!e.repeat) shiftSoloPending = true;
+        return;
+      }
+      // Any other key pressed while Shift is held cancels solo-Shift toggle
+      shiftSoloPending = false;
+
+      const stCur = CG50.State.get();
+
       if (e.altKey) {
-        if (k.toLowerCase() === 'm') { e.preventDefault(); pressPhysicalKey('MENU'); return; }
-        if (k.toLowerCase() === 's') { e.preventDefault(); CG50.State.get().overlay = 'SETUP'; render(); return; }
-        if (k.toLowerCase() === 'd') { e.preventDefault(); pressPhysicalKey('S_D'); return; }
+        const low = k.toLowerCase();
+        if (low === 'm') { e.preventDefault(); pressPhysicalKey('MENU'); return; }
+        if (low === 'u') { e.preventDefault(); stCur.overlay = stCur.overlay === 'SETUP' ? null : 'SETUP'; render(); return; }
+        if (low === 'd') { e.preventDefault(); pressPhysicalKey('S_D'); return; }
+        if (low === 'h') { e.preventDefault(); pressPhysicalKey('POW'); return; }
+        if (low === 'a') { e.preventDefault(); stCur.shift = true; pressPhysicalKey('NEG'); return; }
+        if (low === 's') { e.preventDefault(); pressPhysicalKey('SIN'); return; }
+        if (low === 'c') { e.preventDefault(); pressPhysicalKey('COS'); return; }
+        if (low === 't') { e.preventDefault(); pressPhysicalKey('TAN'); return; }
       }
 
       if (/^F[1-6]$/.test(k)) { e.preventDefault(); pressPhysicalKey(k); return; }
@@ -254,23 +280,29 @@
       if (k === ',') { e.preventDefault(); pressPhysicalKey('COMMA'); return; }
       if (k === '=') {
         e.preventDefault();
-        CG50.State.get().shift = true;
+        stCur.shift = true;
         pressPhysicalKey('DOT');
         return;
       }
-      if (k === 'x' || k === 'X') {
-        if (CG50.State.get().activeApp !== 'MENU') { e.preventDefault(); pressPhysicalKey('XTHETA'); return; }
+
+      // Shift+S / Shift+C / Shift+T (or calculator SHIFT active + s/c/t) -> arcsin / arccos / arctan
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && stCur.activeApp !== 'MENU' && stCur.overlay === null && !stCur.alpha && !stCur.alphaLock) {
+        if ((e.shiftKey || stCur.shift) && (k === 'S' || k === 's')) { e.preventDefault(); stCur.shift = true; pressPhysicalKey('SIN'); return; }
+        if ((e.shiftKey || stCur.shift) && (k === 'C' || k === 'c')) { e.preventDefault(); stCur.shift = true; pressPhysicalKey('COS'); return; }
+        if ((e.shiftKey || stCur.shift) && (k === 'T' || k === 't')) { e.preventDefault(); stCur.shift = true; pressPhysicalKey('TAN'); return; }
       }
 
-      // Fast lowercase math keyboard shortcuts (Shift+letter or ALPHA still types variable A-Z)
-      const stCur = CG50.State.get();
-      if (!e.ctrlKey && !e.metaKey && !e.altKey && stCur.activeApp !== 'MENU' && stCur.overlay === null && !stCur.alpha && !stCur.alphaLock) {
+      if (k === 'x' || k === 'X') {
+        if (stCur.activeApp !== 'MENU') { e.preventDefault(); pressPhysicalKey('XTHETA'); return; }
+      }
+
+      // Fast lowercase math keyboard shortcuts (r -> √, p -> π)
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && stCur.activeApp !== 'MENU' && stCur.overlay === null && !stCur.alpha && !stCur.alphaLock) {
         if (k === 'r') { e.preventDefault(); stCur.shift = true; pressPhysicalKey('SQ'); return; }
-        if (k === 'a') { e.preventDefault(); stCur.shift = true; pressPhysicalKey('NEG'); return; }
         if (k === 'p') { e.preventDefault(); stCur.shift = true; pressPhysicalKey('EXP10'); return; }
       }
 
-      // Allow typing letters directly in MENU, CATALOG, or variable letters (Shift+A..Z)
+      // Allow typing letters directly in MENU, CATALOG, or variable letters
       if (/^[a-zA-Z]$/.test(k) && !e.ctrlKey && !e.metaKey) {
         if (stCur.activeApp === 'MENU') {
           e.preventDefault();
