@@ -11,7 +11,7 @@
   const CG50 = (global.CG50 = global.CG50 || {});
   CG50.Apps = CG50.Apps || {};
 
-  // Sub-views inside Run-Matrix: 'CALC' | 'MAT_LIST' | 'MAT_DIM' | 'MAT_EDIT'
+  // Sub-views inside Run-Matrix: 'CALC' | 'MAT_LIST' | 'MAT_DIM' | 'MAT_EDIT' | 'MAT_INLINE_DIM'
   let view = 'CALC';
   let history = []; // { expr, result, exactMode: bool, isError?: bool }
   let editor = new CG50.MathEditor();
@@ -20,7 +20,7 @@
 
   // Softkey menu stack for CALC view
   // null = default [JUMP, DELETE, ▶MAT/VCT, MATH]
-  let menuPath = null; // e.g. 'JUMP', 'DELETE', 'MATH_1', 'MATH_2', 'MATH_MAT', 'OPTN_1', 'OPTN_2', 'OPTN_LIST', 'OPTN_MAT_1', ...
+  let menuPath = null;
 
   // Matrix / Vector editor state
   let matMode = 'Mat'; // 'Mat' | 'Vct'
@@ -30,6 +30,7 @@
   let dimRows = '2', dimCols = '2', dimField = 0;
   let editRow = 0, editCol = 0, editCellBuf = '', editCellActive = false;
 
+  // Hardware-faithful fx-CG50 Run-Matrix F1-F4 & OPTN menu trees!
   const MENUS = {
     DEFAULT: [
       { label: 'JUMP', submenu: true },
@@ -39,45 +40,82 @@
       null,
       null
     ],
-    JUMP: ['TOP', 'BTM', 'PGUP', 'PGDN', null, null],
+    JUMP: ['TOP', 'BOTTOM', 'PAGEUP', 'PAGEDWN', null, null],
     DELETE: ['DEL-L', 'DEL-A', null, null, null, null],
-    MATH_1: [{ label: 'MAT/VCT', submenu: true }, 'logab', 'Abs', 'd/dx', 'd²/dx²', { label: '▶', next: true }],
-    MATH_2: ['∫dx', 'Σ(', 'SolveN', 'Solve', null, { label: '▶', next: true }],
-    MATH_MAT: ['2×2', '3×3', '2×1', '3×1', 'm×n', null],
 
+    // F4 MATH (Page 1 & Page 2 — exact fx-CG50, NO SolveN/Solve here!)
+    MATH_1: [{ label: 'MAT/VCT', submenu: true }, 'logab', 'Abs', 'd/dx', 'd²/dx²', { next: true }],
+    MATH_2: ['∫dx', 'Σ(', null, null, null, { next: true }],
+    MATH_MAT_1: ['2×2', '3×3', 'm×n', '2×1', '3×1', { next: true }],
+    MATH_MAT_2: ['1×2', '1×3', null, null, null, { next: true }],
+
+    // OPTN Top-Level (Page 1 & Page 2 — exact hardware F1..F5 slots!)
     OPTN_1: [
       { label: 'LIST', submenu: true },
       { label: 'MAT/VCT', submenu: true },
       { label: 'CPLX', submenu: true },
       { label: 'CALC', submenu: true },
       { label: 'STAT', submenu: true },
-      { label: '▶', next: true }
+      { next: true }
     ],
     OPTN_2: [
+      { label: 'CONVERT', submenu: true },
       { label: 'HYP', submenu: true },
       { label: 'PROB', submenu: true },
       { label: 'NUM', submenu: true },
       { label: 'ANGL', submenu: true },
-      { label: 'DIST', submenu: true },
-      { label: '▶', next: true }
+      { next: true }
     ],
-    OPTN_LIST_1: ['List', 'Dim', 'Seq', 'Min', 'Max', { label: '▶', next: true }],
-    OPTN_LIST_2: ['Mean', 'Med', 'Sum', 'Prod', null, { label: '▶', next: true }],
-    OPTN_MAT_1: ['Mat', 'Det', 'Trn', 'Aug', 'Iden', { label: '▶', next: true }],
-    OPTN_MAT_2: ['Dim', 'Ref', 'Rref', 'DotP', 'CrossP', { label: '▶', next: true }],
-    OPTN_MAT_3: ['Angle', 'UnitV', 'Norm', 'Vct', null, { label: '▶', next: true }],
-    OPTN_CPLX_1: ['i', 'Abs', 'Arg', 'Conjg', 'ReP', { label: '▶', next: true }],
-    OPTN_CPLX_2: ['ImP', '▶r∠θ', '▶a+bi', null, null, { label: '▶', next: true }],
-    OPTN_CALC_1: ['Solve', 'd/dx', 'd²/dx²', '∫dx', 'SolveN', { label: '▶', next: true }],
-    OPTN_CALC_2: ['FMin', 'FMax', 'Σ(', null, null, { label: '▶', next: true }],
-    OPTN_STAT: ['Mean', 'Med', 'Sum', 'Min', 'Max', null],
+
+    // OPTN -> F1 LIST
+    OPTN_LIST_1: ['List', 'L→M', 'Dim', 'Fill', 'Seq', { next: true }],
+    OPTN_LIST_2: ['Min', 'Max', 'Mean', 'Med', 'Sum', { next: true }],
+    OPTN_LIST_3: ['Prod', null, null, null, null, { next: true }],
+
+    // OPTN -> F2 MAT/VCT (exact fx-CG50 order)
+    OPTN_MAT_1: ['Mat', 'M→L', 'Det', 'Trn', 'Aug', { next: true }],
+    OPTN_MAT_2: ['Iden', 'Dim', 'Fill', 'Ref', 'Rref', { next: true }],
+    OPTN_MAT_3: ['Vct', 'DotP', 'CrossP', 'Angle', 'UnitV', { next: true }],
+    OPTN_MAT_4: ['Norm', null, null, null, null, { next: true }],
+
+    // OPTN -> F3 CPLX
+    OPTN_CPLX_1: ['i', 'Abs', 'Arg', 'Conjg', 'ReP', { next: true }],
+    OPTN_CPLX_2: ['ImP', '▶r∠θ', '▶a+bi', null, null, { next: true }],
+
+    // OPTN -> F4 CALC (Image 6: logab at F4 on Page 2!)
+    OPTN_CALC_1: ['Solve', 'd/dx', 'd²/dx²', '∫dx', 'SolveN', { next: true }],
+    OPTN_CALC_2: ['FMin', 'FMax', 'Σ(', 'logab', null, { next: true }],
+
+    // OPTN -> F5 STAT (DIST lives under OPTN -> STAT -> F3 DIST!)
+    OPTN_STAT: ['x̂', 'ŷ', { label: 'DIST', submenu: true }, null, null, null],
+    OPTN_DIST_1: [
+      { label: 'NORM', submenu: true },
+      { label: 't', submenu: true },
+      { label: 'CHI', submenu: true },
+      { label: 'F', submenu: true },
+      { label: 'BINM', submenu: true },
+      { next: true }
+    ],
+    OPTN_DIST_2: [
+      { label: 'POIS', submenu: true },
+      { label: 'GEO', submenu: true },
+      { label: 'HYPR', submenu: true },
+      null, null,
+      { next: true }
+    ],
+    OPTN_DIST_NORM: ['Npd', 'Ncd', 'InvN', null, null, null],
+    OPTN_DIST_BINM: ['Bpd', 'Bcd', 'InvB', null, null, null],
+    OPTN_DIST_POIS: ['Ppd', 'Pcd', 'InvP', null, null, null],
+
+    // OPTN -> F6 -> F1..F5
+    OPTN_CONVERT: ['×2.54', '÷2.54', '×1.609', '÷1.609', null, null],
     OPTN_HYP: ['sinh', 'cosh', 'tanh', 'sinh⁻¹', 'cosh⁻¹', 'tanh⁻¹'],
     OPTN_PROB_1: ['x!', 'nPr', 'nCr', { label: 'RAND', submenu: true }, null, null],
-    OPTN_RAND: ['Ran#', 'RanInt#', 'RanNorm#', 'RanBin#', null, null],
-    OPTN_NUM_1: ['Abs', 'Int', 'Frac', 'Rnd', 'Intg', { label: '▶', next: true }],
-    OPTN_NUM_2: ['GCD', 'LCM', 'MOD', null, null, { label: '▶', next: true }],
-    OPTN_ANGL: ['°', '▶DMS', 'Pol(', 'Rec(', null, null],
-    OPTN_DIST: ['Npd', 'Ncd', 'InvN', 'Bpd', 'Bcd', 'Pcd']
+    OPTN_RAND: ['Ran#', 'Int', 'Norm', 'Bin', null, null],
+    OPTN_NUM_1: ['Abs', 'Int', 'Frac', 'Rnd', 'Intg', { next: true }],
+    OPTN_NUM_2: ['GCD', 'LCM', 'MOD', null, null, { next: true }],
+    OPTN_ANGL_1: ['°', 'r', 'g', '°\'"', '▶DMS', { next: true }],
+    OPTN_ANGL_2: ['Pol(', 'Rec(', null, null, null, { next: true }]
   };
 
   function onEnter() {
@@ -160,7 +198,7 @@
     const st = CG50.State.get();
 
     if (view === 'MAT_LIST') { renderMatList(); return; }
-    if (view === 'MAT_DIM') { renderMatDim(); return; }
+    if (view === 'MAT_DIM' || view === 'MAT_INLINE_DIM') { renderMatDim(); return; }
     if (view === 'MAT_EDIT') { renderMatEdit(); return; }
 
     LCD.renderStatusBar();
@@ -264,13 +302,14 @@
 
   function renderMatDim() {
     const LCD = CG50.LCD;
-    LCD.renderStatusBar({ centerTitle: `${matMode} ${editMatName} Dimension` });
+    const isInline = view === 'MAT_INLINE_DIM';
+    LCD.renderStatusBar({ centerTitle: isInline ? 'Matrix m × n' : `${matMode} ${editMatName} Dimension` });
     LCD.setBody(`
       <div class="cg-form">
-        <div class="cg-form-title">Set ${matMode} ${editMatName} Size</div>
+        <div class="cg-form-title">${isInline ? 'Insert m × n Matrix' : `Set ${matMode} ${editMatName} Size`}</div>
         <div class="cg-row${dimField === 0 ? ' is-selected' : ''}"><span>m (Rows)</span><span>: ${dimRows}</span></div>
         <div class="cg-row${dimField === 1 ? ' is-selected' : ''}"><span>n (Cols)</span><span>: ${dimCols}</span></div>
-        <div class="cg-hint">Enter 1..9 and press [EXE]</div>
+        <div class="cg-hint">Enter 1..6 and press [EXE]</div>
       </div>
     `);
     LCD.renderSoftkeys(['OK', null, null, null, null, 'EXIT']);
@@ -360,9 +399,9 @@
       return true;
     }
 
-    if (view === 'MAT_DIM') {
+    if (view === 'MAT_DIM' || view === 'MAT_INLINE_DIM') {
       if (fk === 'F1') { confirmMatDim(); return true; }
-      if (fk === 'F6') { view = 'MAT_LIST'; render(); return true; }
+      if (fk === 'F6') { view = view === 'MAT_INLINE_DIM' ? 'CALC' : 'MAT_LIST'; render(); return true; }
       return true;
     }
 
@@ -404,7 +443,7 @@
       return true;
     }
     if (cur === 'MATH_1') {
-      if (fk === 'F1') { menuPath = 'MATH_MAT'; render(); return true; }
+      if (fk === 'F1') { menuPath = 'MATH_MAT_1'; render(); return true; }
       if (fk === 'F2') { insertText('logab(,)', 2); return true; }
       if (fk === 'F3') { insertText('Abs()', 1); return true; }
       if (fk === 'F4') { insertText('d/dx(,)', 2); return true; }
@@ -414,16 +453,22 @@
     if (cur === 'MATH_2') {
       if (fk === 'F1') { insertText('∫(,,)', 3); return true; }
       if (fk === 'F2') { insertText('Σ(,x,,)', 5); return true; }
-      if (fk === 'F3') { insertText('SolveN()', 1); return true; }
-      if (fk === 'F4') { insertText('Solve()', 1); return true; }
       if (fk === 'F6') { menuPath = 'MATH_1'; render(); return true; }
+      return true;
     }
-    if (cur === 'MATH_MAT') {
+    if (cur === 'MATH_MAT_1') {
       if (fk === 'F1') { editor.insertMatrix(2, 2); menuPath = null; render(); return true; }
       if (fk === 'F2') { editor.insertMatrix(3, 3); menuPath = null; render(); return true; }
-      if (fk === 'F3') { editor.insertMatrix(2, 1); menuPath = null; render(); return true; }
-      if (fk === 'F4') { editor.insertMatrix(3, 1); menuPath = null; render(); return true; }
-      if (fk === 'F5') { view = 'MAT_LIST'; menuPath = null; render(); return true; }
+      if (fk === 'F3') { dimRows = '2'; dimCols = '3'; dimField = 0; view = 'MAT_INLINE_DIM'; render(); return true; }
+      if (fk === 'F4') { editor.insertMatrix(2, 1); menuPath = null; render(); return true; }
+      if (fk === 'F5') { editor.insertMatrix(3, 1); menuPath = null; render(); return true; }
+      if (fk === 'F6') { menuPath = 'MATH_MAT_2'; render(); return true; }
+      return true;
+    }
+    if (cur === 'MATH_MAT_2') {
+      if (fk === 'F1') { editor.insertMatrix(1, 2); menuPath = null; render(); return true; }
+      if (fk === 'F2') { editor.insertMatrix(1, 3); menuPath = null; render(); return true; }
+      if (fk === 'F6') { menuPath = 'MATH_MAT_1'; render(); return true; }
       return true;
     }
     if (cur === 'OPTN_1') {
@@ -431,37 +476,47 @@
       if (map[idx]) { menuPath = map[idx]; render(); return true; }
     }
     if (cur === 'OPTN_2') {
-      const map = ['OPTN_HYP', 'OPTN_PROB_1', 'OPTN_NUM_1', 'OPTN_ANGL', 'OPTN_DIST', 'OPTN_1'];
+      const map = ['OPTN_CONVERT', 'OPTN_HYP', 'OPTN_PROB_1', 'OPTN_NUM_1', 'OPTN_ANGL_1', 'OPTN_1'];
       if (map[idx]) { menuPath = map[idx]; render(); return true; }
     }
     if (cur === 'OPTN_LIST_1') {
       if (fk === 'F6') { menuPath = 'OPTN_LIST_2'; render(); return true; }
-      const ins = ['List ', 'Dim ', 'Seq(,x,,,)', 'Min(', 'Max('];
+      const ins = ['List ', null, 'Dim ', 'Fill(', 'Seq(,x,,,)'];
       if (ins[idx]) insertText(ins[idx], ins[idx].includes('Seq') ? 5 : 0);
       return true;
     }
     if (cur === 'OPTN_LIST_2') {
-      if (fk === 'F6') { menuPath = 'OPTN_LIST_1'; render(); return true; }
-      const ins = ['Mean(', 'Median(', 'Sum(', 'Prod('];
+      if (fk === 'F6') { menuPath = 'OPTN_LIST_3'; render(); return true; }
+      const ins = ['Min(', 'Max(', 'Mean(', 'Median(', 'Sum('];
       if (ins[idx]) insertText(ins[idx]);
+      return true;
+    }
+    if (cur === 'OPTN_LIST_3') {
+      if (fk === 'F6') { menuPath = 'OPTN_LIST_1'; render(); return true; }
+      if (fk === 'F1') insertText('Prod(');
       return true;
     }
     if (cur === 'OPTN_MAT_1') {
       if (fk === 'F6') { menuPath = 'OPTN_MAT_2'; render(); return true; }
-      const ins = ['Mat ', 'Det ', 'Trn ', 'Augment(,)', 'Identity '];
+      const ins = ['Mat ', null, 'Det ', 'Trn ', 'Augment(,)'];
       if (ins[idx]) insertText(ins[idx], ins[idx].endsWith(',)') ? 2 : 0);
       return true;
     }
     if (cur === 'OPTN_MAT_2') {
       if (fk === 'F6') { menuPath = 'OPTN_MAT_3'; render(); return true; }
-      const ins = ['Dim ', 'Ref ', 'Rref ', 'DotP(,)', 'CrossP(,)'];
-      if (ins[idx]) insertText(ins[idx], ins[idx].endsWith(',)') ? 2 : 0);
+      const ins = ['Identity ', 'Dim ', 'Fill(', 'Ref ', 'Rref '];
+      if (ins[idx]) insertText(ins[idx]);
       return true;
     }
     if (cur === 'OPTN_MAT_3') {
-      if (fk === 'F6') { menuPath = 'OPTN_MAT_1'; render(); return true; }
-      const ins = ['Angle(,)', 'UnitV(', 'Norm(', 'Vct '];
+      if (fk === 'F6') { menuPath = 'OPTN_MAT_4'; render(); return true; }
+      const ins = ['Vct ', 'DotP(,)', 'CrossP(,)', 'Angle(,)', 'UnitV('];
       if (ins[idx]) insertText(ins[idx], ins[idx].endsWith(',)') ? 2 : 0);
+      return true;
+    }
+    if (cur === 'OPTN_MAT_4') {
+      if (fk === 'F6') { menuPath = 'OPTN_MAT_1'; render(); return true; }
+      if (fk === 'F1') insertText('Norm(');
       return true;
     }
     if (cur === 'OPTN_CPLX_1') {
@@ -484,12 +539,30 @@
     }
     if (cur === 'OPTN_CALC_2') {
       if (fk === 'F6') { menuPath = 'OPTN_CALC_1'; render(); return true; }
-      const ins = [['FMin(,,)', 3], ['FMax(,,)', 3], ['Σ(,x,,)', 5]];
+      const ins = [['FMin(,,)', 3], ['FMax(,,)', 3], ['Σ(,x,,)', 5], ['logab(,)', 2]];
       if (ins[idx]) insertText(ins[idx][0], ins[idx][1]);
       return true;
     }
     if (cur === 'OPTN_STAT') {
-      const ins = ['Mean(', 'Median(', 'Sum(', 'Min(', 'Max('];
+      if (fk === 'F3') { menuPath = 'OPTN_DIST_1'; render(); return true; }
+      return true;
+    }
+    if (cur === 'OPTN_DIST_1') {
+      if (fk === 'F1') { menuPath = 'OPTN_DIST_NORM'; render(); return true; }
+      if (fk === 'F5') { menuPath = 'OPTN_DIST_BINM'; render(); return true; }
+      if (fk === 'F6') { menuPath = 'OPTN_DIST_2'; render(); return true; }
+      return true;
+    }
+    if (cur === 'OPTN_DIST_2') {
+      if (fk === 'F1') { menuPath = 'OPTN_DIST_POIS'; render(); return true; }
+      if (fk === 'F6') { menuPath = 'OPTN_DIST_1'; render(); return true; }
+      return true;
+    }
+    if (cur === 'OPTN_DIST_NORM') { const ins = ['Npd(', 'Ncd(', 'InvN(']; if (ins[idx]) insertText(ins[idx]); return true; }
+    if (cur === 'OPTN_DIST_BINM') { const ins = ['Bpd(', 'Bcd(', 'InvB(']; if (ins[idx]) insertText(ins[idx]); return true; }
+    if (cur === 'OPTN_DIST_POIS') { const ins = ['Ppd(', 'Pcd(', 'InvP(']; if (ins[idx]) insertText(ins[idx]); return true; }
+    if (cur === 'OPTN_CONVERT') {
+      const ins = ['×2.54', '÷2.54', '×1.609344', '÷1.609344'];
       if (ins[idx]) insertText(ins[idx]);
       return true;
     }
@@ -521,22 +594,32 @@
       if (ins[idx]) insertText(ins[idx], 2);
       return true;
     }
-    if (cur === 'OPTN_ANGL') {
-      const ins = ['°', '▶DMS', 'Pol(,)', 'Rec(,)'];
-      if (ins[idx]) insertText(ins[idx], ins[idx].endsWith(',)') ? 2 : 0);
+    if (cur === 'OPTN_ANGL_1') {
+      if (fk === 'F6') { menuPath = 'OPTN_ANGL_2'; render(); return true; }
+      const ins = ['°', null, null, '°', '▶DMS'];
+      if (ins[idx]) insertText(ins[idx]);
       return true;
     }
-    if (cur === 'OPTN_DIST') {
-      const ins = ['Npd(', 'Ncd(', 'InvN(', 'Bpd(', 'Bcd(', 'Pcd('];
-      if (ins[idx]) insertText(ins[idx]);
+    if (cur === 'OPTN_ANGL_2') {
+      if (fk === 'F6') { menuPath = 'OPTN_ANGL_1'; render(); return true; }
+      const ins = ['Pol(,)', 'Rec(,)'];
+      if (ins[idx]) insertText(ins[idx], 2);
       return true;
     }
     return false;
   }
 
   function confirmMatDim() {
-    const r = Math.max(1, Math.min(9, parseInt(dimRows, 10) || 2));
-    const c = Math.max(1, Math.min(9, parseInt(dimCols, 10) || 2));
+    const maxD = view === 'MAT_INLINE_DIM' ? 6 : 9;
+    const r = Math.max(1, Math.min(maxD, parseInt(dimRows, 10) || 2));
+    const c = Math.max(1, Math.min(maxD, parseInt(dimCols, 10) || 2));
+    if (view === 'MAT_INLINE_DIM') {
+      view = 'CALC';
+      menuPath = null;
+      editor.insertMatrix(r, c);
+      render();
+      return;
+    }
     const store = getMatStore();
     const old = store[editMatName];
     const m = CG50.MathCore.Mat(r, c);
@@ -567,8 +650,8 @@
       return true;
     }
 
-    if (view === 'MAT_DIM') {
-      if (key === 'EXIT') { view = 'MAT_LIST'; render(); return true; }
+    if (view === 'MAT_DIM' || view === 'MAT_INLINE_DIM') {
+      if (key === 'EXIT') { view = view === 'MAT_INLINE_DIM' ? 'CALC' : 'MAT_LIST'; render(); return true; }
       if (key === 'UP' || key === 'DOWN') { dimField = 1 - dimField; render(); return true; }
       if (key === 'DEL') {
         if (dimField === 0) dimRows = dimRows.slice(0, -1) || '1';
@@ -576,7 +659,7 @@
         render(); return true;
       }
       if (key === 'EXE') {
-        if (dimField === 0 && matMode === 'Mat') { dimField = 1; render(); }
+        if (dimField === 0 && (view === 'MAT_INLINE_DIM' || matMode === 'Mat')) { dimField = 1; render(); }
         else confirmMatDim();
         return true;
       }
@@ -618,8 +701,9 @@
     }
     if (key === 'EXIT') {
       if (menuPath) {
-        if (menuPath === 'MATH_MAT') menuPath = 'MATH_1';
+        if (menuPath === 'MATH_MAT_1' || menuPath === 'MATH_MAT_2') menuPath = 'MATH_1';
         else if (menuPath === 'OPTN_RAND') menuPath = 'OPTN_PROB_1';
+        else if (menuPath.startsWith('OPTN_DIST_')) menuPath = (menuPath === 'OPTN_DIST_1' || menuPath === 'OPTN_DIST_2') ? 'OPTN_STAT' : 'OPTN_DIST_1';
         else if (menuPath.startsWith('OPTN_') && menuPath !== 'OPTN_1' && menuPath !== 'OPTN_2') menuPath = 'OPTN_1';
         else menuPath = null;
         render();
