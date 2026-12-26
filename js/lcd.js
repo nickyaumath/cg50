@@ -56,11 +56,24 @@
     </svg>`;
 
     if (opts.centerTitle) {
+      const isAngRight = opts.rightText === 'Deg' || opts.rightText === 'Rad' || opts.rightText === 'Gra';
+      const rightHTML = isAngRight
+        ? `<button type="button" class="lcd-badge lcd-badge-btn" id="lcd-angle-toggle" title="Click to toggle Deg ↔ Rad">${escapeHTML(opts.rightText)}</button>`
+        : (opts.rightText ? escapeHTML(opts.rightText) : '');
       statusEl.innerHTML = `
         <div class="lcd-status-left">${batterySVG}${modHTML}</div>
         <div class="lcd-status-title">${escapeHTML(opts.centerTitle)}</div>
-        <div class="lcd-status-right">${opts.rightText ? escapeHTML(opts.rightText) : ''}</div>
+        <div class="lcd-status-right">${rightHTML}</div>
       `;
+      const angBtn = statusEl.querySelector('#lcd-angle-toggle');
+      if (angBtn) {
+        angBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          st.setup.angle = st.setup.angle === 'Deg' ? 'Rad' : 'Deg';
+          CG50.State.save();
+          if (CG50.render) CG50.render();
+        });
+      }
       return;
     }
 
@@ -72,11 +85,25 @@
       s.complexMode
     ];
 
-    const badgesHTML = badges.map(b => `<span class="lcd-badge">${escapeHTML(b)}</span>`).join('');
+    const badgesHTML = badges.map(b => {
+      if (b === 'Deg' || b === 'Rad' || b === 'Gra') {
+        return `<button type="button" class="lcd-badge lcd-badge-btn" id="lcd-angle-toggle" title="Click to toggle Deg ↔ Rad">${escapeHTML(b)}</button>`;
+      }
+      return `<span class="lcd-badge">${escapeHTML(b)}</span>`;
+    }).join('');
     statusEl.innerHTML = `
       <div class="lcd-status-left">${batterySVG}${modHTML}${badgesHTML}</div>
       <div class="lcd-status-right">${opts.rightText ? escapeHTML(opts.rightText) : ''}</div>
     `;
+    const angBtn = statusEl.querySelector('#lcd-angle-toggle');
+    if (angBtn) {
+      angBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        st.setup.angle = st.setup.angle === 'Deg' ? 'Rad' : 'Deg';
+        CG50.State.save();
+        if (CG50.render) CG50.render();
+      });
+    }
   }
 
   // ---------- F1–F6 Softkey Bar ----------
@@ -144,32 +171,32 @@
       if (ex.fracMode === 'ab/c' && an > ex.d) {
         const w = Math.floor(an / ex.d);
         const r = an % ex.d;
-        return `${sign}<span class="m-num">${w}</span><span class="m-frac"><span class="m-num-top">${r}</span><span class="m-den">${ex.d}</span></span>`;
+        return `${sign}<span class="m-num">${w}</span><span class="m-frac"><span class="m-num-top"><span class="m-num">${r}</span></span><span class="m-den"><span class="m-num">${ex.d}</span></span></span>`;
       }
-      return `${sign}<span class="m-frac"><span class="m-num-top">${an}</span><span class="m-den">${ex.d}</span></span>`;
+      return `${sign}<span class="m-frac"><span class="m-num-top"><span class="m-num">${an}</span></span><span class="m-den"><span class="m-num">${ex.d}</span></span></span>`;
     }
     if (ex.type === 'pi_frac') {
       const sign = ex.n < 0 ? '<span class="m-op">−</span>' : '';
       const an = Math.abs(ex.n);
       if (ex.d === 1) {
-        return `${sign}${an === 1 ? '' : an}<span class="m-sym">π</span>`;
+        return `${sign}${an === 1 ? '' : `<span class="m-num">${an}</span>`}<span class="m-sym">π</span>`;
       }
       // Just like Image 4: { 1/12 π, 5/12 π }
-      return `${sign}<span class="m-frac"><span class="m-num-top">${an}</span><span class="m-den">${ex.d}</span></span><span class="m-sym">π</span>`;
+      return `${sign}<span class="m-frac"><span class="m-num-top"><span class="m-num">${an}</span></span><span class="m-den"><span class="m-num">${ex.d}</span></span></span><span class="m-sym">π</span>`;
     }
     if (ex.type === 'surd') {
       const mkRad = (b, k) => {
         const ab = Math.abs(b);
-        return `${ab === 1 ? '' : ab}<span class="m-sqrt"><span class="m-rad">√</span><span class="m-rad-body">${k}</span></span>`;
+        return `${ab === 1 ? '' : `<span class="m-num">${ab}</span>`}<span class="m-sqrt"><span class="m-rad">√</span><span class="m-rad-body"><span class="m-num">${k}</span></span></span>`;
       };
       let numHTML = '';
       if (ex.a === 0) {
         numHTML = `${ex.b < 0 ? '−' : ''}${mkRad(ex.b, ex.k)}`;
       } else {
-        numHTML = `${ex.a}${ex.b < 0 ? '−' : '+'}${mkRad(ex.b, ex.k)}`;
+        numHTML = `<span class="m-num">${ex.a}</span>${ex.b < 0 ? '−' : '+'}${mkRad(ex.b, ex.k)}`;
       }
       if (ex.d === 1) return numHTML;
-      return `<span class="m-frac"><span class="m-num-top">${numHTML}</span><span class="m-den">${ex.d}</span></span>`;
+      return `<span class="m-frac"><span class="m-num-top">${numHTML}</span><span class="m-den"><span class="m-num">${ex.d}</span></span></span>`;
     }
     return '';
   }
@@ -224,9 +251,9 @@
   function formatNumHTML(s) {
     if (s.includes('×10^')) {
       const [m, e] = s.split('×10^');
-      return `${escapeHTML(m)}×10<sup>${escapeHTML(e)}</sup>`;
+      return `<span class="m-num">${escapeHTML(m)}</span>×<span class="m-num">10</span><sup class="m-num">${escapeHTML(e)}</sup>`;
     }
-    return escapeHTML(s);
+    return `<span class="m-num">${escapeHTML(s)}</span>`;
   }
 
   // Pretty-print a linear input string into Casio Math I/O HTML (for history & display)
@@ -346,10 +373,17 @@
           }
         }
       }
-      // Highlight variable x italic like Image 4
+      // Highlight variable x italic and digits in crisp Casio calculator font
       if (s[i] === 'x' && (!s[i - 1] || !/[a-zA-Z]/.test(s[i - 1])) && (!s[i + 1] || !/[a-zA-Z]/.test(s[i + 1]))) {
         out += `<i class="m-var">x</i>`;
         i++;
+        continue;
+      }
+      if (/[0-9]/.test(s[i])) {
+        let j = i;
+        while (j < s.length && /[0-9.]/.test(s[j])) j++;
+        out += `<span class="m-dig">${escapeHTML(s.slice(i, j))}</span>`;
+        i = j;
         continue;
       }
       out += escapeHTML(s[i]);
