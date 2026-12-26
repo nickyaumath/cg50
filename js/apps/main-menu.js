@@ -105,7 +105,7 @@
   function render() {
     const LCD = CG50.LCD;
     LCD.renderStatusBar({ centerTitle: 'MAIN MENU' });
-    LCD.renderSoftkeys([]);
+    LCD.renderSoftkeys(null);
 
     const page = cursor < 12 ? 0 : 1;
     const start = page * 12;
