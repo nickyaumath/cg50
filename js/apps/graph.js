@@ -132,7 +132,7 @@
     else renderGraphCanvas();
   }
 
-  // ---------- LIST View (Y1..Y20 - authentic Image 2 Graph Func layout!) ----------
+  // ---------- LIST View (Y1..Y20 - authentic Image 1 right Graph Func layout!) ----------
   function renderList() {
     const LCD = CG50.LCD;
     const st = CG50.State.get();
@@ -157,7 +157,9 @@
       if (isCur && editing) {
         sepHTML = `<span style="color:${g.color}">${sym}</span>`;
       } else if (hasContent && g.selected) {
-        sepHTML = `<span class="gf-sel-box">${sym}</span>`;
+        sepHTML = isCur
+          ? `<span class="gf-sel-box">${sym}</span>`
+          : `<span class="gf-sel-box" style="background:${g.color};color:#fff">${sym}</span>`;
       } else if (hasContent) {
         sepHTML = `<span style="color:${g.color}">${sym}</span>`;
       } else {
@@ -169,21 +171,25 @@
         exprHTML = editor.renderHTML(true, isMath);
       } else if (g.expr && g.expr.trim()) {
         if (g.type === 'Param') {
-          exprHTML = `${LCD.renderExprMathHTML(g.expr, isMath)} <span style="color:#64748b">|</span> ${LCD.renderExprMathHTML(g.exprY || '', isMath)}`;
+          exprHTML = `${LCD.renderExprMathHTML(g.expr, isMath)} <span style="opacity:0.6">|</span> ${LCD.renderExprMathHTML(g.exprY || '', isMath)}`;
         } else {
           exprHTML = LCD.renderExprMathHTML(g.expr, isMath);
         }
       }
 
-      const styleRight = (!isCur || !editing) && !(g.expr && g.expr.trim())
+      // Real fx-CG50 (Image 1 right) always shows [ ── ] on the right when not editing
+      const styleRight = !(isCur && editing)
         ? `<span class="gf-style-preview" style="color:${g.color}">[ ${lineGlyph(g.style)} ]</span>`
         : '';
 
+      const rowCls = isCur ? (editing ? ' gf-item-editing' : ' gf-item-active') : '';
+      const exprColor = (!isCur && hasContent) ? ` style="color:${g.color}"` : '';
+
       rowsHTML += `
-        <div class="gf-item${isCur ? ' gf-item-active' : ''}" data-gidx="${i}">
+        <div class="gf-item${rowCls}" data-gidx="${i}">
           <div class="gf-item-left">
             <span class="gf-ytag" style="color:${g.color}">${prefix}${sepHTML}</span>
-            <span class="gf-expr-live">${exprHTML}</span>
+            <span class="gf-expr-live"${exprColor}>${exprHTML}</span>
           </div>
           ${styleRight}
         </div>
@@ -203,16 +209,33 @@
     });
 
     if (editing) {
-      // Exact Image 2 editing softkeys: Y | r | Xt | Yt | X
-      LCD.renderSoftkeys(['Y', 'r', 'Xt', 'Yt', 'X', null]);
+      // Exact fx-CG50 editing softkeys: Y | r | Xt | Yt | X
+      LCD.renderSoftkeys([
+        { label: 'Y', submenu: true },
+        { label: 'r', submenu: true },
+        { label: 'Xt', submenu: true },
+        { label: 'Yt', submenu: true },
+        { label: 'X', submenu: true },
+        null
+      ]);
+    } else if (listMenu === 'DELETE') {
+      LCD.renderSoftkeys(['DEL-F', 'DEL-A', null, null, null, null]);
     } else if (listMenu === 'TYPE_1') {
-      LCD.renderSoftkeys(['Y=', 'r=', 'Param', 'X=', null, { label: '▶', next: true }]);
+      LCD.renderSoftkeys(['Y=', 'r=', 'Param', 'X=', null, { next: true }]);
     } else if (listMenu === 'TYPE_2') {
-      LCD.renderSoftkeys(['Y>', 'Y<', 'Y≥', 'Y≤', null, { label: '▶', next: true }]);
+      LCD.renderSoftkeys(['Y>', 'Y<', 'Y≥', 'Y≤', null, { next: true }]);
     } else if (listMenu === 'TOOL') {
-      LCD.renderSoftkeys(['COLOR', 'STYLE', 'DEL-A', 'V-WIN', null, 'DRAW']);
+      LCD.renderSoftkeys(['COLOR', 'STYLE', 'V-WIN', null, null, 'DRAW']);
     } else {
-      LCD.renderSoftkeys(['SEL', 'DEL', { label: 'TYPE', submenu: true }, { label: 'TOOL', submenu: true }, 'V-WIN', 'DRAW']);
+      // Exact Image 1 (right): SELECT | DELETE | TYPE | TOOL | MODIFY | DRAW
+      LCD.renderSoftkeys([
+        'SELECT',
+        { label: 'DELETE', submenu: true },
+        { label: 'TYPE', submenu: true },
+        { label: 'TOOL', submenu: true },
+        'MODIFY',
+        'DRAW'
+      ]);
     }
   }
 
@@ -266,19 +289,36 @@
     LCD.renderSoftkeys(['OK', null, null, null, null, 'EXIT']);
   }
 
-  // ---------- GRAPH Canvas Renderer ----------
+  // ---------- GRAPH Canvas Renderer (Authentic Image 2 & Image 4!) ----------
   function renderGraphCanvas() {
     const LCD = CG50.LCD;
     const st = CG50.State.get();
     const v = st.vwin;
     const M = CG50.MathCore;
 
-    LCD.renderStatusBar({ centerTitle: 'Graph', rightText: st.setup.angle });
+    // Authentic fx-CG50 Graph status bar shows [Math][Rad][Norm1][d/c][Real] (clickable Deg/Rad!)
+    LCD.renderStatusBar();
 
-    const wrap = LCD.setBody(`<div class="graph-wrap"><div class="graph-canvas-host"></div><div class="graph-hud" id="graph-hud"></div></div>`);
+    // Hide softkey bar when no Graph submenu (Zoom/Sketch/G-Solv) is open (matching Image 2 right!)
+    const hasSoftkeys = Boolean(graphMenu);
+    const curves = getSelectedCurves();
+    const showHud = Boolean(
+      (gsolvState && gsolvState.points && gsolvState.points.length > 0) ||
+      (traceActive && curves.length > 0) ||
+      (sketches.length > 0 && sketches[sketches.length - 1].label) ||
+      curves.length === 0
+    );
+    const canvasH = (hasSoftkeys ? 176 : 196) - (showHud ? 20 : 0);
+
+    const wrap = LCD.setBody(`
+      <div class="graph-wrap">
+        <div class="graph-canvas-host"></div>
+        ${showHud ? '<div class="graph-hud" id="graph-hud"></div>' : ''}
+      </div>
+    `);
     const host = wrap.querySelector('.graph-canvas-host');
     const hud = wrap.querySelector('#graph-hud');
-    const { canvas, ctx, width: W, height: H } = LCD.createCanvas(384, 152);
+    const { canvas, ctx, width: W, height: H } = LCD.createCanvas(384, canvasH);
     host.appendChild(canvas);
 
     const toPxX = x => ((x - v.xmin) / (v.xmax - v.xmin)) * W;
@@ -288,7 +328,7 @@
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, W, H);
 
-    // 1. Grid & Adaptive Tick Spacing
+    // 1. Grid & Adaptive Tick Spacing (Casio fx-CG50 light cyan grid lines like Image 2 & 4!)
     function niceStep(span, targetTicks) {
       const raw = span / Math.max(2, targetTicks);
       const pow10 = Math.pow(10, Math.floor(Math.log10(raw)));
@@ -300,15 +340,15 @@
     const spanY = Math.max(1e-12, v.ymax - v.ymin);
     const rawXscl = Math.abs(v.xscl) || 1;
     const rawYscl = Math.abs(v.yscl) || 1;
-    const xscl = (spanX / rawXscl > 30 || spanX / rawXscl < 2) ? niceStep(spanX, 10) : rawXscl;
-    const yscl = (spanY / rawYscl > 20 || spanY / rawYscl < 2) ? niceStep(spanY, 6) : rawYscl;
+    const xscl = (spanX / rawXscl > 30 || spanX / rawXscl < 2) ? niceStep(spanX, 12) : rawXscl;
+    const yscl = (spanY / rawYscl > 20 || spanY / rawYscl < 2) ? niceStep(spanY, 8) : rawYscl;
 
     if (st.setup.grid !== 'Off') {
       const xStart = Math.ceil(v.xmin / xscl) * xscl;
       const yStart = Math.ceil(v.ymin / yscl) * yscl;
       if (st.setup.grid === 'Line') {
-        ctx.strokeStyle = '#e3e8f0';
-        ctx.lineWidth = 0.75;
+        ctx.strokeStyle = '#bfe3ee';
+        ctx.lineWidth = 0.8;
         ctx.beginPath();
         for (let x = xStart, k = 0; x <= v.xmax && k < 60; x += xscl, k++) {
           const px = toPxX(x); ctx.moveTo(px, 0); ctx.lineTo(px, H);
@@ -318,7 +358,7 @@
         }
         ctx.stroke();
       } else if (st.setup.grid === 'Dot') {
-        ctx.fillStyle = '#9aa8bd';
+        ctx.fillStyle = '#7bb8cc';
         for (let x = xStart, kx = 0; x <= v.xmax && kx < 50; x += xscl, kx++) {
           for (let y = yStart, ky = 0; y <= v.ymax && ky < 50; y += yscl, ky++) {
             ctx.fillRect(toPxX(x) - 0.6, toPxY(y) - 0.6, 1.3, 1.3);
@@ -327,9 +367,9 @@
       }
     }
 
-    // 2. Axes
+    // 2. Axes + Casio x / y / 0 labels (matching Image 2 & 4!)
     if (st.setup.axes !== 'Off') {
-      ctx.strokeStyle = '#3a4556';
+      ctx.strokeStyle = '#2d3748';
       ctx.lineWidth = 1;
       const y0 = toPxY(0), x0 = toPxX(0);
       ctx.beginPath();
@@ -337,14 +377,23 @@
       if (x0 >= 0 && x0 <= W) { ctx.moveTo(x0, 0); ctx.lineTo(x0, H); }
       ctx.stroke();
 
+      // Axis labels x, y, 0
+      if (st.setup.label !== 'Off') {
+        ctx.fillStyle = '#1e293b';
+        ctx.font = 'bold 10px "Courier Prime", "Courier New", monospace';
+        if (y0 >= 8 && y0 <= H - 4) ctx.fillText('x', W - 9, y0 - 3);
+        if (x0 >= 4 && x0 <= W - 12) ctx.fillText('y', x0 + 4, 10);
+        if (x0 >= 10 && x0 <= W - 6 && y0 >= 8 && y0 <= H - 10) ctx.fillText('0', x0 - 9, y0 + 10);
+      }
+
       // Ticks & scale labels (clean nice multiples)
       if (st.setup.axes === 'Scale') {
-        ctx.fillStyle = '#334155';
-        ctx.font = '9px "Courier Prime", "Courier New", monospace';
+        ctx.fillStyle = '#2d3748';
+        ctx.font = '500 9px "Roboto Mono", "Consolas", monospace';
         const txY = Math.max(8, Math.min(H - 11, y0));
         const txX = Math.max(4, Math.min(W - 22, x0));
-        const xLblStep = niceStep(spanX, 6);
-        const yLblStep = niceStep(spanY, 4);
+        const xLblStep = niceStep(spanX, 10);
+        const yLblStep = niceStep(spanY, 6);
         const xStart = Math.ceil(v.xmin / xscl) * xscl;
         const yStart = Math.ceil(v.ymin / yscl) * yscl;
         for (let x = xStart, k = 0; x <= v.xmax && k < 60; x += xscl, k++) {
@@ -352,26 +401,25 @@
           const px = toPxX(x);
           ctx.beginPath(); ctx.moveTo(px, txY - 2.5); ctx.lineTo(px, txY + 2.5); ctx.stroke();
         }
-        for (let x = Math.ceil(v.xmin / xLblStep) * xLblStep, k = 0; x <= v.xmax && k < 20; x += xLblStep, k++) {
+        for (let x = Math.ceil(v.xmin / xLblStep) * xLblStep, k = 0; x <= v.xmax && k < 24; x += xLblStep, k++) {
           if (Math.abs(x) < xLblStep * 1e-4) continue;
           const px = toPxX(x);
-          if (px > 10 && px < W - 18) ctx.fillText(Number(x.toPrecision(3)), px - 6, txY + 10);
+          if (px > 10 && px < W - 16) ctx.fillText(Number(x.toPrecision(3)), px - 5, txY + 10);
         }
         for (let y = yStart, k = 0; y <= v.ymax && k < 60; y += yscl, k++) {
           if (Math.abs(y) < yscl * 1e-4) continue;
           const py = toPxY(y);
           ctx.beginPath(); ctx.moveTo(txX - 2.5, py); ctx.lineTo(txX + 2.5, py); ctx.stroke();
         }
-        for (let y = Math.ceil(v.ymin / yLblStep) * yLblStep, k = 0; y <= v.ymax && k < 15; y += yLblStep, k++) {
+        for (let y = Math.ceil(v.ymin / yLblStep) * yLblStep, k = 0; y <= v.ymax && k < 18; y += yLblStep, k++) {
           if (Math.abs(y) < yLblStep * 1e-4) continue;
           const py = toPxY(y);
-          if (py > 9 && py < H - 6) ctx.fillText(Number(y.toPrecision(3)), txX + 4, py + 3);
+          if (py > 12 && py < H - 6) ctx.fillText(Number(y.toPrecision(3)), txX - 14 > 2 ? txX - 13 : txX + 4, py + 3);
         }
       }
     }
 
     // 3. Integral shaded area (if active from G-Solv ∫dx)
-    const curves = getSelectedCurves();
     if (gsolvState && gsolvState.shade) {
       const sh = gsolvState.shade;
       const ev = makeEvaluator(curves[gsolvState.curveIdx].g);
@@ -540,7 +588,7 @@
     } else {
       hudHTML = 'No selected functions. Press EXIT to enter Y1.';
     }
-    hud.innerHTML = hudHTML;
+    if (hud) hud.innerHTML = hudHTML;
 
     // Allow clicking directly on canvas to trace, and scroll-wheel to zoom!
     canvas.addEventListener('click', (e) => {
@@ -557,17 +605,21 @@
       runZoom(e.deltaY < 0 ? 'IN' : 'OUT', true);
     }, { passive: false });
 
-    // Softkeys on Graph screen
+    // Softkeys on Graph screen: HIDDEN by default (Image 2 right), exact Image 4 on G-Solv!
     if (graphMenu === 'ZOOM') {
       LCD.renderSoftkeys(['IN', 'OUT', 'AUTO', 'ORIG', 'SQR', 'STD']);
     } else if (graphMenu === 'SKETCH') {
       LCD.renderSoftkeys(['Cls', 'Tang', 'Norm', 'Inv', 'Vert', 'Hztl']);
     } else if (graphMenu === 'GSOLV_1') {
-      LCD.renderSoftkeys(['ROOT', 'MAX', 'MIN', 'Y-ICPT', 'ISCT', { label: '▶', next: true }]);
+      // Exact Image 4 top: [ROOT] [MAX] [MIN] [Y-ICEPT] [INTSECT] [▷]
+      LCD.renderSoftkeys(['ROOT', 'MAX', 'MIN', 'Y-ICEPT', 'INTSECT', { next: true }]);
     } else if (graphMenu === 'GSOLV_2') {
-      LCD.renderSoftkeys(['Y-CAL', 'X-CAL', '∫dx', null, null, { label: '▶', next: true }]);
+      // Exact Image 4 bottom: [Y-CAL] [X-CAL] [∫dx (dark submenu)] [ ] [ ] [▷]
+      LCD.renderSoftkeys(['Y-CAL', 'X-CAL', { label: '∫dx', submenu: true }, null, null, { next: true }]);
+    } else if (graphMenu === 'GSOLV_INT') {
+      LCD.renderSoftkeys(['∫dx', 'ROOT', 'INTSECT', 'MIXED', null, null]);
     } else {
-      LCD.renderSoftkeys(['Trace', 'Zoom', 'V-Win', 'Sketch', 'G-Solv', 'G↔T']);
+      LCD.renderSoftkeys(null);
     }
   }
 
@@ -849,11 +901,16 @@
         }
         if (graphMenu === 'GSOLV_2') {
           if (key === 'F6') { graphMenu = 'GSOLV_1'; render(); return true; }
-          const map = ['Y-CAL', 'X-CAL', 'INT'];
-          if (map[parseInt(key[1], 10) - 1]) runGSolv(map[parseInt(key[1], 10) - 1]);
+          if (key === 'F1') { runGSolv('Y-CAL'); return true; }
+          if (key === 'F2') { runGSolv('X-CAL'); return true; }
+          if (key === 'F3') { graphMenu = 'GSOLV_INT'; render(); return true; }
           return true;
         }
-        // Default Graph softkeys
+        if (graphMenu === 'GSOLV_INT') {
+          if (['F1', 'F2', 'F3', 'F4'].includes(key)) { runGSolv('INT'); return true; }
+          return true;
+        }
+        // Default Graph screen: F1..F6 directly trigger Trace/Zoom/V-Win/Sketch/G-Solv/G↔T (even with hidden bar!)
         if (key === 'F1') { traceActive = !traceActive; gsolvState = null; traceX = (st.vwin.xmin + st.vwin.xmax) / 2; render(); return true; }
         if (key === 'F2') { graphMenu = 'ZOOM'; render(); return true; }
         if (key === 'F3') { view = 'VWIN'; render(); return true; }
@@ -911,6 +968,11 @@
         if (t) { curG.type = t; listMenu = null; CG50.State.save(); render(); }
         return true;
       }
+      if (listMenu === 'DELETE') {
+        if (key === 'F1') { editing = false; editor = null; curG.expr = ''; curG.exprY = ''; listMenu = null; CG50.State.save(); render(); return true; }
+        if (key === 'F2') { editing = false; editor = null; st.graphs.forEach(g => { g.expr = ''; g.exprY = ''; }); listMenu = null; CG50.State.save(); render(); return true; }
+        return true;
+      }
       if (listMenu === 'TOOL') {
         if (key === 'F1') {
           const cols = CG50.State.GRAPH_COLORS;
@@ -922,16 +984,15 @@
           curG.style = styles[(styles.indexOf(curG.style) + 1) % styles.length];
           CG50.State.save(); render(); return true;
         }
-        if (key === 'F3') { st.graphs.forEach(g => { g.expr = ''; g.exprY = ''; }); listMenu = null; CG50.State.save(); render(); return true; }
-        if (key === 'F4') { listMenu = null; view = 'VWIN'; render(); return true; }
+        if (key === 'F3') { listMenu = null; view = 'VWIN'; render(); return true; }
         if (key === 'F6') { commitListEdit(); listMenu = null; view = 'GRAPH'; render(); return true; }
         return true;
       }
       if (key === 'F1') { commitListEdit(); curG.selected = !curG.selected; CG50.State.save(); render(); return true; }
-      if (key === 'F2') { editing = false; editor = null; curG.expr = ''; curG.exprY = ''; CG50.State.save(); render(); return true; }
+      if (key === 'F2') { commitListEdit(); listMenu = 'DELETE'; render(); return true; }
       if (key === 'F3') { commitListEdit(); listMenu = 'TYPE_1'; render(); return true; }
       if (key === 'F4') { commitListEdit(); listMenu = 'TOOL'; render(); return true; }
-      if (key === 'F5') { commitListEdit(); view = 'VWIN'; render(); return true; }
+      if (key === 'F5') { commitListEdit(); ensureEditor(); render(); return true; }
       if (key === 'F6') { commitListEdit(); view = 'GRAPH'; graphMenu = null; sketches = []; gsolvState = null; render(); return true; }
     }
 
